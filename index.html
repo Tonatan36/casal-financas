@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Controle Financeiro do Casal</title>
-    <meta name="theme-color" content="#4f46e5">
+    <title>Finanças do Casal</title>
+    <meta name="theme-color" content="#10b981">
     <meta name="description" content="Gestão financeira compartilhada do casal.">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
@@ -13,6 +13,8 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Supabase JS Client -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <!-- Chart.js para Gráfico Suave de Fluxo de Saldo -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
     <script type="importmap">
         {
             "imports": {
@@ -25,26 +27,10 @@
         }
     </script>
     <style>
-        @media (max-width: 639px) {
-            #app-conteudo {
-                padding: 1rem;
-            }
-
-            .transactions-table,
-            .transactions-table tbody {
-                display: block;
-                width: 100%;
-            }
-
-            .transactions-table thead {
-                display: none;
-            }
-
-            .transactions-table tbody {
-                display: grid;
-                gap: 0.75rem;
-            }
-
+        @media (max-width: 767px) {
+            .transactions-table, .transactions-table tbody { display: block; width: 100%; }
+            .transactions-table thead { display: none; }
+            .transactions-table tbody { display: grid; gap: 0.75rem; }
             .transactions-table tbody tr {
                 display: grid;
                 grid-template-columns: minmax(0, 1fr) auto;
@@ -52,252 +38,481 @@
                 padding: 0.875rem;
                 border: 1px solid #e2e8f0;
                 border-radius: 0.875rem;
+                background: #fff;
             }
-
-            .transactions-table tbody td {
-                display: flex;
-                align-items: center;
-                min-width: 0;
-                padding: 0 !important;
-                border: 0;
-            }
-
-            .transactions-table tbody td:first-child {
-                grid-column: 1 / -1;
-                overflow-wrap: anywhere;
-                font-size: 0.9375rem;
-            }
-
+            .transactions-table tbody td { display: flex; align-items: center; min-width: 0; padding: 0 !important; border: 0; }
+            .transactions-table tbody td:first-child { grid-column: 1 / -1; font-size: 0.9375rem; }
             .transactions-table tbody td:nth-child(2),
             .transactions-table tbody td:nth-child(3),
-            .transactions-table tbody td:nth-child(4) {
-                grid-column: 1 / -1;
-                justify-content: space-between;
-                gap: 0.75rem;
-            }
-
+            .transactions-table tbody td:nth-child(4) { grid-column: 1 / -1; justify-content: space-between; gap: 0.75rem; }
             .transactions-table tbody td:nth-child(2)::before,
             .transactions-table tbody td:nth-child(3)::before,
-            .transactions-table tbody td:nth-child(4)::before {
-                color: #64748b;
-                content: attr(data-label);
-                font-size: 0.75rem;
-                flex: 0 0 auto;
-            }
-
-            .transactions-table tbody td:nth-child(5) {
-                justify-content: flex-start;
-            }
-
-            .transactions-table tbody td:nth-child(6) {
-                justify-content: flex-end;
-                text-align: right;
-            }
-
-            .transactions-table tbody td:nth-child(7) {
-                grid-column: 1 / -1;
-                justify-content: flex-end;
-            }
-
-            input,
-            select,
-            button {
-                min-height: 2.75rem;
-            }
-
-            input,
-            select {
-                font-size: 16px;
-            }
-
-            input[type="checkbox"] {
-                min-height: 1rem;
-                min-width: 1rem;
-            }
-
-            #botao-fab {
-                position: fixed;
-                right: 1rem;
-                bottom: calc(1rem + env(safe-area-inset-bottom));
-                z-index: 40;
-            }
+            .transactions-table tbody td:nth-child(4)::before { color: #64748b; content: attr(data-label); font-size: 0.75rem; }
+            .transactions-table tbody td:nth-child(6) { justify-content: flex-end; text-align: right; }
+            .transactions-table tbody td:nth-child(7) { grid-column: 1 / -1; justify-content: flex-end; }
+            input, select, button { min-height: 2.65rem; }
+            input, select { font-size: 16px; }
+            input[type="checkbox"] { min-height: 1rem; min-width: 1rem; }
+            #botao-fab { position: fixed; right: 1rem; bottom: calc(4.75rem + env(safe-area-inset-bottom)); z-index: 40; }
         }
     </style>
 </head>
-<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+<body class="bg-[#F8FAFC] text-slate-800 min-h-screen flex flex-col antialiased">
 
     <!-- MODAL DE SENHA -->
-    <div id="modal-senha" class="fixed inset-0 bg-slate-900 bg-opacity-75 flex items-center justify-center z-50">
-        <div class="bg-white p-6 rounded-2xl shadow-xl w-80 text-center">
-            <h2 class="text-xl font-bold mb-4 text-slate-700">🔒 Acesso Restrito</h2>
-            <p class="text-sm text-slate-500 mb-4">Insira a senha do casal para entrar:</p>
-            <input type="password" id="input-senha" class="w-full px-3 py-2 border rounded-lg mb-4 text-center text-lg focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Senha">
-            <button onclick="verificarSenha()" class="w-full bg-indigo-600 text-white py-2 rounded-lg font-semibold hover:bg-indigo-700 transition">Entrar</button>
-            <button type="button" data-install-app onclick="instalarAplicativo()" class="w-full mt-3 bg-slate-100 text-indigo-700 py-2 rounded-lg font-semibold hover:bg-slate-200 transition">Instalar app</button>
-            <p id="erro-senha" class="text-red-500 text-xs mt-2 hidden">Senha incorreta!</p>
+    <div id="modal-senha" class="fixed inset-0 bg-slate-900/75 backdrop-blur-sm flex items-center justify-center z-50">
+        <div class="bg-white p-6 rounded-2xl shadow-xl w-80 text-center border border-slate-100">
+            <div class="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-3 text-xl font-bold">FC</div>
+            <h2 class="text-xl font-bold mb-1 text-slate-800">Finanças do Casal</h2>
+            <p class="text-xs text-slate-500 mb-4">Insira a senha do casal para acessar o painel:</p>
+            <input type="password" id="input-senha" onkeydown="if(event.key==='Enter') verificarSenha()" class="w-full px-3 py-2 border border-slate-200 rounded-xl mb-3 text-center text-lg focus:outline-none focus:ring-2 focus:ring-emerald-500" placeholder="••••">
+            <button onclick="verificarSenha()" class="w-full bg-emerald-600 text-white py-2.5 rounded-xl font-semibold hover:bg-emerald-700 transition">Entrar</button>
+            <button type="button" data-install-app onclick="instalarAplicativo()" class="w-full mt-2 bg-slate-100 text-slate-700 py-2 rounded-xl text-xs font-semibold hover:bg-slate-200 transition">Instalar app</button>
+            <p id="erro-senha" class="text-rose-500 text-xs mt-2 hidden">Senha incorreta!</p>
         </div>
     </div>
 
-    <!-- CONTEÚDO PRINCIPAL -->
     <div id="app-motion-root" class="flex flex-1 flex-col"></div>
-    <div id="app-conteudo" class="hidden flex-1 flex flex-col max-w-5xl w-full mx-auto p-4 sm:p-6">
-        
-        <!-- CABEÇALHO -->
-        <header class="mb-6 bg-white p-4 rounded-2xl shadow-sm">
-            <div class="flex justify-between items-center">
-                <div>
-                    <h1 class="text-xl sm:text-2xl font-bold text-indigo-600">Finanças do Casal </h1>
-                    <p class="text-xs text-slate-400">Gestão inteligente partilhada</p>
-                </div>
-                <div class="flex items-center gap-2">
-                    <button type="button" data-install-app onclick="instalarAplicativo()" class="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-3 py-2 rounded-lg transition">Instalar app</button>
-                    <button id="botao-abrir-formulario" type="button" aria-haspopup="dialog" aria-controls="modal-formulario" class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-lg transition">Nova operação</button>
-                    <button onclick="bloquearApp()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-2 rounded-lg transition">Bloquear</button>
-                </div>
-            </div>
-            <nav class="flex gap-2 mt-4 -mx-4 -mb-4 px-4 border-b border-slate-200" role="tablist" aria-label="Seções do aplicativo">
-                <button type="button" id="aba-dashboard" role="tab" aria-selected="true" aria-controls="painel-dashboard" data-tab="dashboard" class="px-4 py-2 border-b-2 border-indigo-600 text-indigo-700 font-semibold">Dashboard</button>
-                <button type="button" id="aba-lancamentos" role="tab" aria-selected="false" aria-controls="painel-lancamentos" data-tab="lancamentos" tabindex="-1" class="px-4 py-2 border-b-2 border-transparent text-slate-500 font-semibold">Lançamentos</button>
-            </nav>
-        </header>
 
-        <div id="mensagem-app" role="status" aria-live="polite" class="hidden" style="position: fixed; top: 1rem; left: 50%; z-index: 70; width: min(calc(100vw - 2rem), 42rem); transform: translateX(-50%);"></div>
-        <div id="modal-formulario" class="hidden fixed inset-0 z-[60] overflow-y-auto bg-slate-900/60 p-4" aria-hidden="true">
-            <div class="flex min-h-full items-center justify-center">
-                <section role="dialog" aria-modal="true" aria-labelledby="modal-titulo" class="w-full max-w-2xl rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
-                    <div class="mb-4 flex items-start justify-between gap-4">
-                        <div>
-                            <h2 id="modal-titulo" class="text-lg font-bold text-slate-700">Formulário único inteligente</h2>
-                            <p id="modal-descricao" class="mt-1 text-xs text-slate-500">Escolha uma ação para exibir os campos correspondentes.</p>
-                        </div>
-                        <button id="botao-fechar-formulario" type="button" aria-label="Fechar formulário" class="rounded-lg px-3 py-2 text-slate-500 hover:bg-slate-100">Fechar</button>
+    <!-- LAYOUT PRINCIPAL COM SIDEBAR -->
+    <div id="app-conteudo" class="hidden flex-1 flex flex-col md:flex-row min-h-screen">
+
+        <!-- SIDEBAR LATERAL (DESKTOP) / BARRA INFERIOR (MOBILE) -->
+        <aside class="w-full md:w-64 bg-white border-b md:border-b-0 md:border-r border-slate-200/80 flex flex-col justify-between shrink-0 z-30">
+            <div>
+                <!-- Marca -->
+                <div class="px-5 py-4 flex items-center justify-between md:justify-start gap-3 border-b border-slate-100">
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span>
+                        <span class="font-bold text-slate-800 tracking-tight">Finanças Casal</span>
                     </div>
-                    <form id="form-unificado">
-                        <label for="tipo-operacao" class="mb-1 block text-xs font-medium text-slate-500">O que deseja fazer?</label>
-                        <div class="flex flex-col gap-2 sm:flex-row">
-                            <select id="tipo-operacao" class="min-w-0 flex-1 px-3 py-2 border rounded-lg text-sm">
-                                <option value="transacao">Novo lançamento</option>
-                                <option value="saldo-base">Atualizar saldo base</option>
-                                <option value="planejamento">Salvar planejamento mensal</option>
-                                <option value="simulador">Simular parcelas</option>
-                                <option value="recorrencia">Criar recorrência</option>
-                                <option value="orcamento">Salvar orçamento</option>
-                                <option value="cartao">Cadastrar cartão</option>
-                                <option value="conta">Adicionar conta a pagar/receber</option>
-                                <option value="meta-compartilhada">Criar meta compartilhada</option>
-                                <option value="divida">Cadastrar dívida</option>
-                                <option value="rateio">Salvar regra de rateio</option>
-                                <option value="fundo">Criar fundo sazonal</option>
-                            </select>
-                            <button id="botao-salvar" type="submit" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">Salvar lançamento</button>
-                        </div>
-                        <div id="campos-formulario-unificado" class="mt-4"></div>
-                    </form>
-                </section>
-            </div>
-        </div>
+                    <button onclick="bloquearApp()" class="md:hidden text-xs bg-slate-100 text-slate-600 px-2.5 py-1.5 rounded-lg">Sair</button>
+                </div>
 
-        <section id="painel-dashboard" role="tabpanel" aria-labelledby="aba-dashboard" tabindex="0">
-         <!-- CARDS DE RESUMO -->
-         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-            <div class="bg-white p-4 rounded-2xl shadow-sm border-l-4 border-emerald-500">
-                <p class="text-xs text-slate-400 font-medium uppercase">Receitas do Mês</p>
-                <p id="total-receitas" class="text-2xl font-bold text-emerald-600">R$ 0,00</p>
+                <!-- Navegação Principal -->
+                <nav class="flex md:flex-col gap-1 p-2 md:p-3 overflow-x-auto" role="tablist" aria-label="Navegação principal">
+                    <button type="button" id="aba-dashboard" role="tab" aria-selected="true" aria-controls="painel-dashboard" data-tab="dashboard"
+                        class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold bg-emerald-50 text-emerald-700 whitespace-nowrap transition">
+                        <span>📊</span><span>Painel</span>
+                    </button>
+                    <button type="button" id="aba-lancamentos" role="tab" aria-selected="false" aria-controls="painel-lancamentos" data-tab="lancamentos" tabindex="-1"
+                        class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50 whitespace-nowrap transition">
+                        <span>💳</span><span>Transações</span>
+                    </button>
+                    <button type="button" id="aba-planejamento" role="tab" aria-selected="false" aria-controls="painel-planejamento" data-tab="planejamento" tabindex="-1"
+                        class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50 whitespace-nowrap transition">
+                        <span>🎯</span><span>Orçamentos & Metas</span>
+                    </button>
+                    <button type="button" id="aba-recorrentes" role="tab" aria-selected="false" aria-controls="painel-recorrentes" data-tab="recorrentes" tabindex="-1"
+                        class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50 whitespace-nowrap transition">
+                        <span>🔁</span><span>Recorrentes & Contas</span>
+                    </button>
+                </nav>
             </div>
-            <div class="bg-white p-4 rounded-2xl shadow-sm border-l-4 border-rose-500">
-                <div class="flex justify-between items-center">
-                    <p class="text-xs text-slate-400 font-medium uppercase">Despesas do Mês</p>
-                    <span id="porcentagem-gastos" class="text-xs font-bold px-2 py-0.5 bg-rose-50 text-rose-600 rounded-full">0%</span>
+
+            <!-- Resumo Rápido na Base da Sidebar (Desktop) -->
+            <div class="hidden md:block p-4 border-t border-slate-100 space-y-3">
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Resumo & Contas</div>
+                <div class="space-y-1.5 text-xs">
+                    <div class="flex justify-between text-slate-600">
+                        <span>Saldo Base Caixa</span>
+                        <strong id="sidebar-saldo-base" class="text-slate-800">R$ 0,00</strong>
+                    </div>
+                    <div class="flex justify-between text-slate-600">
+                        <span>Faturas Futuras</span>
+                        <strong id="sidebar-faturas" class="text-rose-600">R$ 0,00</strong>
+                    </div>
+                    <div class="flex justify-between text-slate-600">
+                        <span>Dívidas Ativas</span>
+                        <strong id="sidebar-dividas" class="text-amber-600">R$ 0,00</strong>
+                    </div>
                 </div>
-                <p id="total-despesas" class="text-2xl font-bold text-rose-600">R$ 0,00</p>
-                <!-- Barra de Progresso -->
-                <div class="w-full bg-slate-100 h-2 rounded-full mt-3 overflow-hidden">
-                    <div id="barra-progresso" class="bg-rose-500 h-full transition-all duration-500" style="width: 0%"></div>
+                <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <button type="button" data-install-app onclick="instalarAplicativo()" class="text-xs text-emerald-700 font-semibold hover:underline">Instalar PWA</button>
+                    <button onclick="bloquearApp()" class="text-xs text-slate-500 hover:text-slate-800 font-medium">🔒 Bloquear</button>
                 </div>
             </div>
-            <div class="bg-white p-4 rounded-2xl shadow-sm border-l-4 border-indigo-500">
-                <p class="text-xs text-slate-400 font-medium uppercase">Saldo Atual</p>
-                <p id="saldo-total" class="text-2xl font-bold text-indigo-600">R$ 0,00</p>
-            </div>
-        </div>
-        <div class="bg-white p-4 rounded-2xl shadow-sm mb-6">
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        </aside>
+
+        <!-- ÁREA DE CONTEÚDO PRINCIPAL -->
+        <main class="flex-1 max-w-6xl w-full mx-auto p-4 sm:p-6 lg:p-8 pb-24 md:pb-8">
+
+            <!-- CABEÇALHO DO PERÍODO -->
+            <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
                 <div>
-                    <p class="text-xs text-slate-400 font-medium uppercase">Meta mensal de saldo</p>
-                    <p id="valor-meta" class="font-bold text-indigo-700">Não definida</p>
-                    <p id="texto-progresso-meta" class="text-xs text-slate-500 mt-1">Defina uma meta mensal de saldo positivo.</p>
+                    <p class="text-xs text-slate-400">Bem-vindos, Ewerton & Blenda</p>
+                    <h1 id="titulo-mes-atual" class="text-2xl font-bold text-slate-800 capitalize">Mês Atual</h1>
                 </div>
-                <div class="flex gap-2">
-                    <input type="number" id="meta-input" min="0" step="0.01" placeholder="Meta em R$" aria-label="Meta mensal em reais" class="w-36 px-3 py-2 border rounded-xl text-sm">
-                    <button type="button" id="botao-meta" class="bg-indigo-50 text-indigo-700 px-3 py-2 rounded-xl text-sm font-semibold">Salvar meta</button>
+                <div class="flex flex-wrap items-center gap-2">
+                    <!-- Seletor de Mês Estilo SaaS (< Novembro de 2026 >) -->
+                    <div class="inline-flex items-center bg-white border border-slate-200 rounded-xl px-1.5 py-1 shadow-sm">
+                        <button type="button" id="botao-mes-anterior" aria-label="Mês anterior" class="px-2.5 py-1 text-slate-500 hover:text-slate-800 font-bold">‹</button>
+                        <input type="month" id="mes-filtro" aria-label="Selecionar mês" class="text-xs font-semibold text-slate-700 bg-transparent border-0 focus:outline-none px-1">
+                        <button type="button" id="botao-mes-proximo" aria-label="Próximo mês" class="px-2.5 py-1 text-slate-500 hover:text-slate-800 font-bold">›</button>
+                    </div>
+                    <button id="botao-abrir-formulario" type="button" aria-haspopup="dialog" aria-controls="modal-formulario"
+                        class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">
+                        + Nova operação
+                    </button>
+                </div>
+            </header>
+
+            <div id="mensagem-app" role="status" aria-live="polite" class="hidden" style="position: fixed; top: 1rem; left: 50%; z-index: 70; width: min(calc(100vw - 2rem), 42rem); transform: translateX(-50%);"></div>
+
+            <!-- MODAL UNIFICADO (SMART MODAL) -->
+            <div id="modal-formulario" class="hidden fixed inset-0 z-[60] overflow-y-auto bg-slate-900/60 backdrop-blur-xs p-4" aria-hidden="true">
+                <div class="flex min-h-full items-center justify-center">
+                    <section role="dialog" aria-modal="true" aria-labelledby="modal-titulo" class="w-full max-w-2xl rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
+                        <div class="mb-4 flex items-start justify-between gap-4">
+                            <div>
+                                <h2 id="modal-titulo" class="text-lg font-bold text-slate-800">Nova Operação</h2>
+                                <p id="modal-descricao" class="mt-0.5 text-xs text-slate-500">Escolha uma ação para exibir os campos correspondentes.</p>
+                            </div>
+                            <button id="botao-fechar-formulario" type="button" aria-label="Fechar formulário" class="rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100">Fechar ✕</button>
+                        </div>
+                        <form id="form-unificado">
+                            <label for="tipo-operacao" class="mb-1 block text-xs font-medium text-slate-500">O que deseja fazer?</label>
+                            <div class="flex flex-col gap-2 sm:flex-row">
+                                <select id="tipo-operacao" class="min-w-0 flex-1 px-3 py-2 border border-slate-200 rounded-xl text-sm bg-slate-50 font-medium">
+                                    <option value="transacao">Novo lançamento</option>
+                                    <option value="recorrencia">Criar recorrência / assinatura</option>
+                                    <option value="orcamento">Salvar orçamento por categoria</option>
+                                    <option value="conta">Adicionar conta a pagar/receber</option>
+                                    <option value="saldo-base">Atualizar saldo base do caixa</option>
+                                    <option value="planejamento">Salvar planejamento mensal</option>
+                                    <option value="simulador">Simular parcelas ("E se?")</option>
+                                    <option value="cartao">Cadastrar cartão</option>
+                                    <option value="meta-compartilhada">Criar meta compartilhada</option>
+                                    <option value="divida">Cadastrar dívida</option>
+                                    <option value="rateio">Salvar regra de rateio</option>
+                                    <option value="fundo">Criar fundo sazonal</option>
+                                </select>
+                                <button id="botao-salvar" type="submit" class="rounded-xl bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-700 transition">Salvar lançamento</button>
+                            </div>
+                            <div id="campos-formulario-unificado" class="mt-4"></div>
+                        </form>
+                    </section>
                 </div>
             </div>
-            <div class="w-full bg-slate-100 h-2 rounded-full mt-3 overflow-hidden">
-                <div id="progresso-meta" class="bg-indigo-500 h-full transition-all duration-500" style="width: 0%"></div>
-            </div>
-            <p class="text-xs text-slate-400 mt-2">A meta fica salva somente neste dispositivo.</p>
-        </div>
-        <section class="mb-6">
-            <h2 class="text-lg font-bold text-slate-700 mb-3">Inteligência financeira</h2>
-            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-                <article class="bg-white p-4 rounded-xl shadow-sm"><p class="text-xs text-slate-400 uppercase">Despesas fixas</p><p id="indicador-fixas" class="font-bold text-slate-700">R$ 0,00</p></article>
-                <article class="bg-white p-4 rounded-xl shadow-sm"><p class="text-xs text-slate-400 uppercase">Despesas variáveis</p><p id="indicador-variaveis" class="font-bold text-slate-700">R$ 0,00</p></article>
-                <article class="bg-white p-4 rounded-xl shadow-sm"><p class="text-xs text-slate-400 uppercase">Total de dívidas</p><p id="indicador-dividas" class="font-bold text-rose-600">R$ 0,00</p></article>
-                <article class="bg-white p-4 rounded-xl shadow-sm"><p class="text-xs text-slate-400 uppercase">Faturas futuras</p><p id="indicador-faturas" class="font-bold text-indigo-600">R$ 0,00</p></article>
-            </div>
-            <div class="grid md:grid-cols-2 gap-4">
-                <article class="bg-white p-4 rounded-xl shadow-sm"><h3 class="font-semibold text-sm mb-2">Despesas por categoria <span id="comparativo-categorias" class="font-normal text-slate-400"></span></h3><canvas id="grafico-categorias" class="w-full" height="190" aria-label="Despesas por categoria comparadas ao mês anterior"></canvas></article>
-                <article class="bg-white p-4 rounded-xl shadow-sm"><h3 class="font-semibold text-sm mb-2">Receitas por pessoa</h3><canvas id="grafico-receitas" class="w-full" height="190" aria-label="Receitas de cada pessoa"></canvas></article>
-                <article class="bg-white p-4 rounded-xl shadow-sm"><h3 class="font-semibold text-sm mb-2">Evolução do saldo</h3><canvas id="grafico-saldo" class="w-full" height="190" aria-label="Evolução do saldo nos últimos meses"></canvas></article>
-                <article class="bg-white p-4 rounded-xl shadow-sm"><h3 class="font-semibold text-sm mb-2">Planejado versus realizado</h3><canvas id="grafico-planejado" class="w-full" height="190" aria-label="Despesas planejadas versus realizadas"></canvas></article>
-            </div>
-        </section>
-        <section class="grid md:grid-cols-2 gap-4 mb-6">
-            <article class="bg-white p-5 rounded-2xl shadow-sm">
-                <h2 class="font-bold text-slate-700 mb-1">Comparativo mês a mês</h2>
-                <p id="comparativo-mensal" class="text-sm text-slate-600" aria-live="polite"></p>
-            </article>
-            <article class="bg-white p-5 rounded-2xl shadow-sm">
-                <h2 class="font-bold text-slate-700 mb-1">Fluxo de caixa diário</h2>
-                <p class="text-xs text-slate-400 mb-3">Saldo estimado dia a dia, incluindo lançamentos e contas agendadas.</p>
-                <div id="form-saldo-base" data-form-option="saldo-base" class="hidden mb-3 grid grid-cols-2 gap-2">
+
+            <!-- ========================================================= -->
+            <!-- ABA 1: PAINEL PRINCIPAL (ESTILO SAAS / FINTECH)           -->
+            <!-- ========================================================= -->
+            <section id="painel-dashboard" role="tabpanel" aria-labelledby="aba-dashboard" tabindex="0" class="space-y-6">
+
+                <!-- LINHA 1: CARD HERO TAXA DE ECONOMIA + CARD DE PENDÊNCIAS -->
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                    <!-- Card Principal (2/3) -->
+                    <div class="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-200/70 shadow-xs flex flex-col justify-between">
+                        <div>
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-medium text-slate-400">Taxa de Economia no Mês</span>
+                                <span id="porcentagem-gastos" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">0% gasto</span>
+                            </div>
+                            <div class="mt-1 flex items-baseline gap-3">
+                                <span id="taxa-economia-valor" class="text-4xl font-extrabold text-emerald-600 tracking-tight">0%</span>
+                                <span id="taxa-economia-badge" class="text-xs font-medium text-slate-400">da renda poupada</span>
+                            </div>
+                            <!-- Barra sutil de comprometimento -->
+                            <div class="w-full bg-slate-100 h-1.5 rounded-full mt-3 overflow-hidden">
+                                <div id="barra-progresso" class="bg-emerald-500 h-full transition-all duration-500" style="width: 0%"></div>
+                            </div>
+                        </div>
+
+                        <!-- 3 Métricas Inferiores -->
+                        <div class="grid grid-cols-3 gap-4 pt-5 mt-5 border-t border-slate-100">
+                            <div>
+                                <p class="text-[11px] text-slate-400">Saldo do Mês</p>
+                                <p id="saldo-total" class="text-base sm:text-lg font-bold text-slate-800 mt-0.5">R$ 0,00</p>
+                            </div>
+                            <div>
+                                <p class="text-[11px] text-slate-400">Entradas no Mês</p>
+                                <p id="total-receitas" class="text-base sm:text-lg font-bold text-emerald-600 mt-0.5">+R$ 0,00</p>
+                            </div>
+                            <div>
+                                <p class="text-[11px] text-slate-400">Saídas no Mês</p>
+                                <p id="total-despesas" class="text-base sm:text-lg font-bold text-rose-500 mt-0.5">-R$ 0,00</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Card de Pendências / Ação Rápida (1/3) -->
+                    <div class="bg-white p-6 rounded-2xl border border-slate-200/70 shadow-xs flex flex-col items-center justify-center text-center">
+                        <div id="badge-pendencias" class="w-12 h-12 rounded-full bg-amber-400 text-white font-extrabold text-lg flex items-center justify-center shadow-sm mb-3">
+                            0
+                        </div>
+                        <p id="texto-pendencias" class="text-sm font-semibold text-slate-700">Tudo em dia neste mês</p>
+                        <p id="subtexto-pendencias" class="text-xs text-slate-400 mt-1">Nenhuma recorrência ou conta pendente</p>
+                        <button type="button" id="botao-resolver-pendencias" class="mt-4 text-xs font-bold text-amber-600 hover:text-amber-700 inline-flex items-center gap-1">
+                            Ver recorrentes e contas <span>→</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- LINHA 2: GASTOS POR CATEGORIA (BARRAS) + FLUXO DE SALDO (GRÁFICO SUAVE) -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <!-- Esquerda: Gastos por Categoria -->
+                    <article class="bg-white p-6 rounded-2xl border border-slate-200/70 shadow-xs">
+                        <div class="flex items-center justify-between mb-4">
+                            <div>
+                                <h2 class="text-sm font-bold text-slate-800">Gastos por Categoria</h2>
+                                <p class="text-xs text-slate-400">Participação e limite orçado no mês</p>
+                            </div>
+                            <button type="button" onclick="abrirModalComOpcao('orcamento')" class="text-xs font-semibold text-emerald-600 hover:underline">+ Orçamento</button>
+                        </div>
+                        <div id="lista-categorias-progresso" class="space-y-4">
+                            <p class="text-xs text-slate-400 py-6 text-center">Sem despesas lançadas neste mês.</p>
+                        </div>
+                    </article>
+
+                    <!-- Direita: Fluxo de Saldo (Chart.js) -->
+                    <article class="bg-white p-6 rounded-2xl border border-slate-200/70 shadow-xs flex flex-col justify-between">
+                        <div class="flex items-center justify-between mb-3">
+                            <div>
+                                <h2 class="text-sm font-bold text-slate-800">Fluxo de Saldo</h2>
+                                <p class="text-xs text-slate-400">Evolução diária (verde) vs. mês anterior (cinza)</p>
+                            </div>
+                            <span id="saldo-final-projetado" class="text-sm font-bold text-emerald-600">R$ 0,00</span>
+                        </div>
+                        <div class="relative h-60 w-full">
+                            <canvas id="grafico-fluxo-suave"></canvas>
+                        </div>
+                    </article>
+                </div>
+
+                <!-- LINHA 3: TRANSAÇÕES DO PERÍODO (LISTA LIMPA) -->
+                <article class="bg-white p-6 rounded-2xl border border-slate-200/70 shadow-xs">
+                    <div class="flex items-center justify-between mb-4">
+                        <div>
+                            <h2 class="text-sm font-bold text-slate-800">Transações do Período</h2>
+                            <p id="comparativo-mensal" class="text-xs text-slate-400 mt-0.5"></p>
+                        </div>
+                        <button type="button" onclick="ativarAba(document.getElementById('aba-lancamentos'))" class="text-xs font-semibold text-emerald-600 hover:underline">
+                            Ver histórico completo →
+                        </button>
+                    </div>
+                    <div id="lista-transacoes-recentes" class="divide-y divide-slate-100">
+                        <p class="text-xs text-slate-400 py-4 text-center">Carregando lançamentos...</p>
+                    </div>
+                </article>
+
+                <!-- INDICADORES COMPLEMENTARES & GRÁFICOS ANALÍTICOS -->
+                <details class="bg-white rounded-2xl border border-slate-200/70 shadow-xs p-5">
+                    <summary class="text-sm font-bold text-slate-700 cursor-pointer select-none">
+                        📈 Indicadores Detalhados & Comparativos Anteriores
+                    </summary>
+                    <div class="mt-4 space-y-4">
+                        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                            <article class="bg-slate-50 p-3.5 rounded-xl"><p class="text-[11px] text-slate-400 uppercase">Despesas fixas</p><p id="indicador-fixas" class="font-bold text-slate-700 mt-0.5">R$ 0,00</p></article>
+                            <article class="bg-slate-50 p-3.5 rounded-xl"><p class="text-[11px] text-slate-400 uppercase">Despesas variáveis</p><p id="indicador-variaveis" class="font-bold text-slate-700 mt-0.5">R$ 0,00</p></article>
+                            <article class="bg-slate-50 p-3.5 rounded-xl"><p class="text-[11px] text-slate-400 uppercase">Total de dívidas</p><p id="indicador-dividas" class="font-bold text-rose-600 mt-0.5">R$ 0,00</p></article>
+                            <article class="bg-slate-50 p-3.5 rounded-xl"><p class="text-[11px] text-slate-400 uppercase">Faturas futuras</p><p id="indicador-faturas" class="font-bold text-indigo-600 mt-0.5">R$ 0,00</p></article>
+                        </div>
+                        <div class="grid md:grid-cols-2 gap-4">
+                            <article class="border border-slate-100 p-4 rounded-xl"><h3 class="font-semibold text-xs text-slate-600 mb-2">Categorias: Atual vs. Anterior <span id="comparativo-categorias" class="text-slate-400"></span></h3><canvas id="grafico-categorias" class="w-full" height="190"></canvas></article>
+                            <article class="border border-slate-100 p-4 rounded-xl"><h3 class="font-semibold text-xs text-slate-600 mb-2">Receitas por pessoa</h3><canvas id="grafico-receitas" class="w-full" height="190"></canvas></article>
+                            <article class="border border-slate-100 p-4 rounded-xl"><h3 class="font-semibold text-xs text-slate-600 mb-2">Evolução do saldo (6 meses)</h3><canvas id="grafico-saldo" class="w-full" height="190"></canvas></article>
+                            <article class="border border-slate-100 p-4 rounded-xl"><h3 class="font-semibold text-xs text-slate-600 mb-2">Planejado versus realizado</h3><canvas id="grafico-planejado" class="w-full" height="190"></canvas></article>
+                        </div>
+                        <div class="border border-slate-100 p-4 rounded-xl">
+                            <h3 class="font-semibold text-xs text-slate-600 mb-2">Tabela Diária do Fluxo de Caixa</h3>
+                            <div id="fluxo-caixa-diario" class="max-h-48 space-y-1 overflow-y-auto text-xs"></div>
+                        </div>
+                    </div>
+                </details>
+            </section>
+
+            <!-- ========================================================= -->
+            <!-- ABA 2: TRANSAÇÕES COMPLETAS                               -->
+            <!-- ========================================================= -->
+            <section id="painel-lancamentos" role="tabpanel" aria-labelledby="aba-lancamentos" tabindex="0" class="hidden space-y-4">
+                <div class="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-xs">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+                        <h2 class="text-base font-bold text-slate-800">Histórico Completo de Lançamentos</h2>
+                        <div class="flex flex-wrap gap-2">
+                            <select id="tipo-filtro" aria-label="Filtrar por tipo" class="px-2.5 py-2 border border-slate-200 rounded-xl text-xs">
+                                <option value="">Todos os tipos</option>
+                                <option value="receita">Receitas</option>
+                                <option value="despesa">Despesas</option>
+                            </select>
+                            <select id="responsavel-filtro" aria-label="Filtrar por responsável" class="px-2.5 py-2 border border-slate-200 rounded-xl text-xs">
+                                <option value="">Todos</option>
+                                <option value="Ewerton">Ewerton</option>
+                                <option value="Blenda">Blenda</option>
+                                <option value="Casal">Casal</option>
+                            </select>
+                            <select id="categoria-filtro" aria-label="Filtrar por categoria" class="px-2.5 py-2 border border-slate-200 rounded-xl text-xs">
+                                <option value="">Todas as categorias</option>
+                                <option value="Moradia">Moradia</option>
+                                <option value="Alimentação">Alimentação</option>
+                                <option value="Transporte">Transporte</option>
+                                <option value="Saúde">Saúde</option>
+                                <option value="Educação">Educação</option>
+                                <option value="Lazer">Lazer</option>
+                                <option value="Contas">Contas</option>
+                                <option value="Compras">Compras</option>
+                                <option value="Receitas">Receitas</option>
+                                <option value="Outros">Outros</option>
+                            </select>
+                            <button type="button" id="botao-exportar" class="bg-emerald-50 text-emerald-700 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-emerald-100">Exportar CSV</button>
+                        </div>
+                    </div>
+                    <p id="resultado-filtro" class="text-xs text-slate-400 mb-3"></p>
+                    <div class="overflow-x-auto">
+                        <table class="transactions-table w-full text-left border-collapse text-sm">
+                            <thead>
+                                <tr class="border-b border-slate-100 text-slate-400 text-xs uppercase">
+                                    <th class="py-2.5">Descrição</th>
+                                    <th class="py-2.5">Responsável</th>
+                                    <th class="py-2.5">Categoria</th>
+                                    <th class="py-2.5">Detalhes / Pagamento</th>
+                                    <th class="py-2.5">Tipo</th>
+                                    <th class="py-2.5 text-right">Valor</th>
+                                    <th class="py-2.5 text-center">Ações</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tabela-transacoes"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ========================================================= -->
+            <!-- ABA 3: ORÇAMENTOS, METAS, RATEIO E FECHAMENTO             -->
+            <!-- ========================================================= -->
+            <section id="painel-planejamento" role="tabpanel" aria-labelledby="aba-planejamento" tabindex="0" class="hidden space-y-4">
+                <div class="grid lg:grid-cols-2 gap-4">
+                    <article class="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-xs">
+                        <div class="flex justify-between items-center mb-2">
+                            <h2 class="font-bold text-slate-800 text-sm">Orçamentos por Categoria</h2>
+                            <button type="button" onclick="abrirModalComOpcao('orcamento')" class="text-xs font-semibold text-emerald-600">+ Novo</button>
+                        </div>
+                        <div id="lista-orcamentos" class="space-y-3 text-sm"></div>
+                    </article>
+
+                    <article class="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-xs">
+                        <div class="flex justify-between items-center mb-2">
+                            <h2 class="font-bold text-slate-800 text-sm">Metas Compartilhadas</h2>
+                            <button type="button" onclick="abrirModalComOpcao('meta-compartilhada')" class="text-xs font-semibold text-emerald-600">+ Nova meta</button>
+                        </div>
+                        <div id="lista-metas" class="space-y-3 text-sm"></div>
+                    </article>
+
+                    <article class="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-xs">
+                        <div class="flex justify-between items-center mb-2">
+                            <h2 class="font-bold text-slate-800 text-sm">Regras de Rateio (Ewerton / Blenda)</h2>
+                            <button type="button" onclick="abrirModalComOpcao('rateio')" class="text-xs font-semibold text-emerald-600">+ Regra</button>
+                        </div>
+                        <div id="lista-rateios" class="space-y-2 text-sm"></div>
+                    </article>
+
+                    <article class="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-xs">
+                        <div class="flex justify-between items-center mb-2">
+                            <h2 class="font-bold text-slate-800 text-sm">Fundos Sazonais (IPVA, IPTU...)</h2>
+                            <button type="button" onclick="abrirModalComOpcao('fundo')" class="text-xs font-semibold text-emerald-600">+ Fundo</button>
+                        </div>
+                        <div id="lista-fundos" class="space-y-2 text-sm"></div>
+                    </article>
+                </div>
+
+                <!-- Planejamento & Fechamento do Mês -->
+                <div class="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                    <div>
+                        <h2 class="font-bold text-slate-800 text-sm">Planejamento & Fechamento Mensal</h2>
+                        <p class="text-xs text-slate-500 mt-1">Renda familiar prevista: <strong id="renda-familiar">R$ 0,00</strong> · Saldo planejado: <strong id="saldo-planejado" class="text-emerald-700">R$ 0,00</strong></p>
+                        <p id="status-fechamento" class="text-xs text-slate-400 mt-1">Mês aberto para edição.</p>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" onclick="abrirModalComOpcao('planejamento')" class="bg-emerald-50 text-emerald-700 px-3.5 py-2 rounded-xl text-xs font-semibold">Editar rendas previstas</button>
+                        <button id="botao-fechar-mes" type="button" class="bg-slate-100 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-semibold">Fechar mês selecionado</button>
+                    </div>
+                </div>
+
+                <!-- Meta Local de Saldo -->
+                <div class="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-xs">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div>
+                            <p class="text-xs text-slate-400 font-medium uppercase">Meta mensal de saldo positivo</p>
+                            <p id="valor-meta" class="font-bold text-emerald-700">Não definida</p>
+                            <p id="texto-progresso-meta" class="text-xs text-slate-500 mt-0.5">Defina uma meta mensal de saldo.</p>
+                        </div>
+                        <div class="flex gap-2">
+                            <input type="number" id="meta-input" min="0" step="0.01" placeholder="Meta em R$" class="w-36 px-3 py-2 border border-slate-200 rounded-xl text-sm">
+                            <button type="button" id="botao-meta" class="bg-emerald-50 text-emerald-700 px-3 py-2 rounded-xl text-xs font-semibold">Salvar meta</button>
+                        </div>
+                    </div>
+                    <div class="w-full bg-slate-100 h-2 rounded-full mt-3 overflow-hidden">
+                        <div id="progresso-meta" class="bg-emerald-500 h-full transition-all duration-500" style="width: 0%"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ========================================================= -->
+            <!-- ABA 4: RECORRENTES, CONTAS, CARTÕES E DÍVIDAS             -->
+            <!-- ========================================================= -->
+            <section id="painel-recorrentes" role="tabpanel" aria-labelledby="aba-recorrentes" tabindex="0" class="hidden space-y-4">
+                <div class="grid lg:grid-cols-2 gap-4">
+                    <article class="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-xs">
+                        <div class="flex justify-between items-center mb-1">
+                            <h2 class="font-bold text-slate-800 text-sm">Recorrências & Assinaturas Fixas</h2>
+                            <button type="button" onclick="abrirModalComOpcao('recorrencia')" class="text-xs font-semibold text-emerald-600">+ Nova recorrência</button>
+                        </div>
+                        <p class="text-xs text-slate-400 mb-3">Contas fixas geradas automaticamente sem duplicidade.</p>
+                        <button id="botao-gerar-recorrencias" type="button" class="mb-3 bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-emerald-100">
+                            ⚡ Gerar recorrências do mês selecionado
+                        </button>
+                        <div id="lista-recorrencias" class="space-y-2 text-sm"></div>
+                    </article>
+
+                    <article class="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-xs">
+                        <div class="flex justify-between items-center mb-1">
+                            <h2 class="font-bold text-slate-800 text-sm">Contas a Pagar e Receber</h2>
+                            <button type="button" onclick="abrirModalComOpcao('conta')" class="text-xs font-semibold text-emerald-600">+ Agendar conta</button>
+                        </div>
+                        <p id="aviso-vencimentos" class="text-xs text-amber-700 mb-2"></p>
+                        <button id="botao-notificacoes" type="button" class="text-xs text-emerald-600 font-semibold mb-3">🔔 Ativar lembretes do navegador</button>
+                        <div id="agenda-contas" class="space-y-2 text-sm"></div>
+                    </article>
+
+                    <article class="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-xs">
+                        <div class="flex justify-between items-center mb-3">
+                            <h2 class="font-bold text-slate-800 text-sm">Cartões & Faturas</h2>
+                            <button type="button" onclick="abrirModalComOpcao('cartao')" class="text-xs font-semibold text-emerald-600">+ Novo cartão</button>
+                        </div>
+                        <div id="lista-cartoes" class="space-y-2 text-sm"></div>
+                    </article>
+
+                    <article class="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-xs">
+                        <div class="flex justify-between items-center mb-3">
+                            <h2 class="font-bold text-slate-800 text-sm">Dívidas & Financiamentos</h2>
+                            <button type="button" onclick="abrirModalComOpcao('divida')" class="text-xs font-semibold text-emerald-600">+ Dívida</button>
+                        </div>
+                        <div id="lista-dividas" class="space-y-2 text-sm"></div>
+                        <p id="projecao-mes" class="text-xs text-emerald-700 mt-3 font-medium"></p>
+                    </article>
+                </div>
+            </section>
+
+            <!-- BLOCO OCULTO DOS FORMULÁRIOS DO SMART MODAL (MOVIDOS VIA JS NO DOMContentLoaded) -->
+            <div class="hidden">
+                <div id="form-saldo-base" data-form-option="saldo-base" class="grid grid-cols-2 gap-2">
                     <label class="text-xs text-slate-500">Saldo real do caixa<input id="saldo-base-valor" required type="number" step="0.01" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
                     <label class="text-xs text-slate-500">Saldo conferido em<input id="saldo-base-data" required type="date" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
                 </div>
-                <div id="fluxo-caixa-diario" class="max-h-64 space-y-1 overflow-y-auto text-xs" aria-live="polite"></div>
-            </article>
-        </section>
-        <section class="bg-white p-5 rounded-2xl shadow-sm mb-6">
-            <h2 class="font-bold text-slate-700 mb-1">Planejamento do mês</h2>
-            <p class="text-xs text-slate-400 mb-3">Informe as rendas e despesas previstas para acompanhar o saldo familiar planejado.</p>
-            <div id="form-planejamento" data-form-option="planejamento" class="hidden grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <label class="text-xs text-slate-500">Renda Ewerton<input id="planejamento-ewerton" type="number" min="0" step="0.01" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
-                <label class="text-xs text-slate-500">Renda Blenda<input id="planejamento-blenda" type="number" min="0" step="0.01" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
-                <label class="text-xs text-slate-500">Despesas previstas<input id="planejamento-despesas" type="number" min="0" step="0.01" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
-                <div class="flex flex-col justify-end gap-2"><p class="text-xs text-slate-500">Renda familiar: <strong id="renda-familiar" class="text-slate-700">R$ 0,00</strong></p><p class="text-xs text-slate-500">Saldo planejado: <strong id="saldo-planejado" class="text-indigo-700">R$ 0,00</strong></p></div>
-            </div>
-            <div class="mt-4 border-t pt-3">
-                <p id="status-fechamento" class="text-xs text-slate-500 mb-2">Mês aberto para edição.</p>
-                <button id="botao-fechar-mes" type="button" class="bg-slate-100 text-slate-700 px-3 py-2 rounded-lg text-sm font-semibold">Fechar mês selecionado</button>
-            </div>
-        </section>
-        <section class="bg-white p-5 rounded-2xl shadow-sm mb-6">
-            <h2 class="font-bold text-slate-700 mb-1">Simulador de parcelas — “E se?”</h2>
-            <p class="text-xs text-slate-400 mb-3">Veja o impacto nos orçamentos antes de registrar uma compra. A simulação não cria lançamentos.</p>
-            <div id="form-simulador" data-form-option="simulador" class="hidden grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <label class="text-xs text-slate-500">Valor total<input id="simulador-valor" required type="number" min="0.01" step="0.01" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
-                <label class="text-xs text-slate-500">Parcelas<input id="simulador-parcelas" required type="number" min="2" max="120" value="2" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
-                <label class="text-xs text-slate-500">Categoria<select id="simulador-categoria" class="mt-1 w-full px-3 py-2 border rounded-lg"><option>Moradia</option><option>Alimentação</option><option>Transporte</option><option>Saúde</option><option>Educação</option><option>Lazer</option><option>Contas</option><option>Compras</option><option>Outros</option></select></label>
-                <label class="text-xs text-slate-500">1ª parcela<input id="simulador-inicio" required type="date" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
-            </div>
-            <div id="resultado-simulador" data-form-result="simulador" class="hidden mt-3 space-y-2 text-sm" aria-live="polite"></div>
-        </section>
-        <section class="grid lg:grid-cols-2 gap-4 mb-6">
-            <article class="bg-white p-5 rounded-2xl shadow-sm">
-                <h2 class="font-bold text-slate-700 mb-1">Recorrências inteligentes</h2>
-                <p class="text-xs text-slate-400 mb-3">Crie uma série mensal para salário ou despesa fixa. O app gera somente o mês selecionado e não duplica lançamentos já criados.</p>
-                <div id="form-recorrencia" data-form-option="recorrencia" class="hidden grid grid-cols-2 gap-2 mb-3">
-                    <input id="recorrencia-descricao" required placeholder="Ex.: Salário, aluguel" class="px-3 py-2 border rounded-lg text-sm">
+                <div id="form-planejamento" data-form-option="planejamento" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <label class="text-xs text-slate-500">Renda Ewerton<input id="planejamento-ewerton" type="number" min="0" step="0.01" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
+                    <label class="text-xs text-slate-500">Renda Blenda<input id="planejamento-blenda" type="number" min="0" step="0.01" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
+                    <label class="text-xs text-slate-500">Despesas previstas<input id="planejamento-despesas" type="number" min="0" step="0.01" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
+                </div>
+                <div id="form-simulador" data-form-option="simulador" class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <label class="text-xs text-slate-500">Valor total<input id="simulador-valor" required type="number" min="0.01" step="0.01" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
+                    <label class="text-xs text-slate-500">Parcelas<input id="simulador-parcelas" required type="number" min="2" max="120" value="2" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
+                    <label class="text-xs text-slate-500">Categoria<select id="simulador-categoria" class="mt-1 w-full px-3 py-2 border rounded-lg"><option>Moradia</option><option>Alimentação</option><option>Transporte</option><option>Saúde</option><option>Educação</option><option>Lazer</option><option>Contas</option><option>Compras</option><option>Outros</option></select></label>
+                    <label class="text-xs text-slate-500">1ª parcela<input id="simulador-inicio" required type="date" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
+                </div>
+                <div id="resultado-simulador" data-form-result="simulador" class="mt-3 space-y-2 text-sm"></div>
+                <div id="form-recorrencia" data-form-option="recorrencia" class="grid grid-cols-2 gap-2">
+                    <input id="recorrencia-descricao" required placeholder="Ex.: Salário, aluguel, internet" class="px-3 py-2 border rounded-lg text-sm">
                     <input id="recorrencia-valor" required type="number" min="0.01" step="0.01" placeholder="Valor (R$)" class="px-3 py-2 border rounded-lg text-sm">
                     <select id="recorrencia-tipo" class="px-3 py-2 border rounded-lg text-sm"><option value="despesa">Despesa</option><option value="receita">Receita</option></select>
                     <select id="recorrencia-categoria" class="px-3 py-2 border rounded-lg text-sm">
@@ -309,221 +524,83 @@
                     <label class="text-xs text-slate-500">Dia do lançamento<input id="recorrencia-dia" required type="number" min="1" max="31" placeholder="Dia" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
                     <label class="col-span-2 text-xs text-slate-500">Último mês (opcional)<input id="recorrencia-fim" type="date" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
                 </div>
-                <button id="botao-gerar-recorrencias" type="button" class="text-xs text-indigo-600 font-semibold mb-3">Gerar recorrências do mês selecionado</button>
-                <div id="lista-recorrencias" class="space-y-2 text-sm"></div>
-            </article>
-            <article class="bg-white p-5 rounded-2xl shadow-sm">
-                <h2 class="font-bold text-slate-700 mb-1">Orçamento mensal por categoria</h2>
-                <p class="text-xs text-slate-400 mb-3">Acompanhe os gastos do mês selecionado. O aviso aparece ao atingir 80% do limite.</p>
-                <div id="form-orcamento" data-form-option="orcamento" class="hidden grid grid-cols-2 gap-2 mb-3">
+                <div id="form-orcamento" data-form-option="orcamento" class="grid grid-cols-2 gap-2">
                     <select id="orcamento-categoria" class="px-3 py-2 border rounded-lg text-sm">
                         <option value="Moradia">Moradia</option><option value="Alimentação">Alimentação</option><option value="Transporte">Transporte</option><option value="Saúde">Saúde</option><option value="Educação">Educação</option><option value="Lazer">Lazer</option><option value="Contas">Contas</option><option value="Compras">Compras</option><option value="Outros">Outros</option>
                     </select>
                     <input id="orcamento-limite" required type="number" min="0.01" step="0.01" placeholder="Limite (R$)" class="px-3 py-2 border rounded-lg text-sm">
                 </div>
-                <div id="lista-orcamentos" aria-live="polite" class="space-y-3 text-sm"></div>
-            </article>
-        </section>
-        <section class="grid lg:grid-cols-2 gap-4 mb-6">
-            <article class="bg-white p-5 rounded-2xl shadow-sm">
-                <h2 class="font-bold text-slate-700 mb-3">Cartões e faturas</h2>
-                <div id="form-cartao" data-form-option="cartao" class="hidden grid grid-cols-2 gap-2 mb-4">
+                <div id="form-cartao" data-form-option="cartao" class="grid grid-cols-2 gap-2">
                     <input id="novo-cartao-nome" required placeholder="Nome do cartão" class="px-3 py-2 border rounded-lg text-sm">
                     <input id="novo-cartao-limite" required type="number" min="0.01" step="0.01" placeholder="Limite total (R$)" class="px-3 py-2 border rounded-lg text-sm">
                     <label class="text-xs text-slate-500">Fechamento<input id="novo-cartao-fechamento" required type="number" min="1" max="31" placeholder="Dia" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
                     <label class="text-xs text-slate-500">Vencimento<input id="novo-cartao-vencimento" required type="number" min="1" max="31" placeholder="Dia" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
                 </div>
-                <div id="lista-cartoes" class="space-y-2 text-sm"></div>
-            </article>
-            <article class="bg-white p-5 rounded-2xl shadow-sm">
-                <h2 class="font-bold text-slate-700 mb-3">Contas a pagar e receber</h2>
-                <p id="aviso-vencimentos" class="text-xs text-amber-700 mb-2"></p>
-                <button id="botao-notificacoes" type="button" class="text-xs text-indigo-600 font-semibold mb-2">Ativar lembretes do navegador</button>
-                <div id="form-conta" data-form-option="conta" class="hidden grid grid-cols-2 gap-2 mb-4">
+                <div id="form-conta" data-form-option="conta" class="grid grid-cols-2 gap-2">
                     <input id="conta-descricao" required placeholder="Ex.: Aluguel, energia" class="px-3 py-2 border rounded-lg text-sm">
                     <input id="conta-valor" required type="number" min="0.01" step="0.01" placeholder="Valor (R$)" class="px-3 py-2 border rounded-lg text-sm">
                     <input id="conta-vencimento" required type="date" class="px-3 py-2 border rounded-lg text-sm">
                     <select id="conta-tipo" class="px-3 py-2 border rounded-lg text-sm"><option value="despesa">A pagar</option><option value="receita">A receber</option></select>
                     <label class="col-span-2 flex items-center gap-2 text-xs text-slate-500"><input id="conta-fixa" type="checkbox"> Repetir mensalmente</label>
                 </div>
-                <div id="agenda-contas" class="space-y-2 text-sm"></div>
-            </article>
-            <article class="bg-white p-5 rounded-2xl shadow-sm">
-                <h2 class="font-bold text-slate-700 mb-3">Metas compartilhadas</h2>
-                <div id="form-meta-compartilhada" data-form-option="meta-compartilhada" class="hidden grid grid-cols-2 gap-2 mb-4">
+                <div id="form-meta-compartilhada" data-form-option="meta-compartilhada" class="grid grid-cols-2 gap-2">
                     <input id="meta-nome" required placeholder="Ex.: Viagem, reserva" class="px-3 py-2 border rounded-lg text-sm">
                     <input id="meta-alvo" required type="number" min="0.01" step="0.01" placeholder="Valor da meta (R$)" class="px-3 py-2 border rounded-lg text-sm">
                     <input id="meta-atual" required type="number" min="0" step="0.01" value="0" placeholder="Já guardado (R$)" class="px-3 py-2 border rounded-lg text-sm">
                     <label class="col-span-2 text-xs text-slate-500">Prazo para atingir<input id="meta-prazo" type="date" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
                 </div>
-                <div id="lista-metas" class="space-y-3 text-sm"></div>
-            </article>
-            <article class="bg-white p-5 rounded-2xl shadow-sm">
-                <h2 class="font-bold text-slate-700 mb-3">Dívidas e financiamentos</h2>
-                <div id="form-divida" data-form-option="divida" class="hidden grid grid-cols-2 gap-2 mb-4">
+                <div id="form-divida" data-form-option="divida" class="grid grid-cols-2 gap-2">
                     <input id="divida-nome" required placeholder="Descrição" class="px-3 py-2 border rounded-lg text-sm">
                     <input id="divida-saldo" required type="number" min="0.01" step="0.01" placeholder="Saldo devedor (R$)" class="px-3 py-2 border rounded-lg text-sm">
                     <input id="divida-parcela" required type="number" min="0.01" step="0.01" placeholder="Pagamento mensal (R$)" class="px-3 py-2 border rounded-lg text-sm">
                 </div>
-                <div id="lista-dividas" class="space-y-2 text-sm"></div>
-                <p id="projecao-mes" class="text-xs text-indigo-700 mt-3"></p>
-            </article>
-        </section>
-        <section class="grid lg:grid-cols-2 gap-4 mb-6">
-            <article class="bg-white p-5 rounded-2xl shadow-sm">
-                <h2 class="font-bold text-slate-700 mb-1">Regras de rateio por categoria</h2>
-                <p class="text-xs text-slate-400 mb-3">Define como despesas novas serão divididas. A renda proporcional usa o planejamento do mês selecionado.</p>
-                <div id="form-rateio" data-form-option="rateio" class="hidden grid grid-cols-2 gap-2 mb-3">
+                <div id="form-rateio" data-form-option="rateio" class="grid grid-cols-2 gap-2">
                     <select id="rateio-categoria" class="px-3 py-2 border rounded-lg text-sm"><option>Moradia</option><option>Alimentação</option><option>Transporte</option><option>Saúde</option><option>Educação</option><option>Lazer</option><option>Contas</option><option>Compras</option><option>Outros</option></select>
                     <select id="rateio-regra" class="px-3 py-2 border rounded-lg text-sm"><option value="igual">50/50</option><option value="proporcional">Proporcional à renda</option><option value="individual_ewerton">Individual — Ewerton</option><option value="individual_blenda">Individual — Blenda</option></select>
                 </div>
-                <div id="lista-rateios" class="space-y-2 text-sm"></div>
-            </article>
-            <article class="bg-white p-5 rounded-2xl shadow-sm">
-                <h2 class="font-bold text-slate-700 mb-1">Fundos sazonais</h2>
-                <p class="text-xs text-slate-400 mb-3">Reserve mensalmente para despesas previsíveis ao longo do ano.</p>
-                <div id="form-fundo" data-form-option="fundo" class="hidden grid grid-cols-2 gap-2 mb-3">
+                <div id="form-fundo" data-form-option="fundo" class="grid grid-cols-2 gap-2">
                     <input id="fundo-nome" required placeholder="Ex.: IPVA, IPTU" class="px-3 py-2 border rounded-lg text-sm">
                     <input id="fundo-alvo" required type="number" min="0.01" step="0.01" placeholder="Valor necessário (R$)" class="px-3 py-2 border rounded-lg text-sm">
                     <label class="col-span-2 text-xs text-slate-500">Data prevista<input id="fundo-prazo" required type="date" class="mt-1 w-full px-3 py-2 border rounded-lg"></label>
                 </div>
-                <div id="lista-fundos" class="space-y-2 text-sm"></div>
-            </article>
-        </section>
-        </section>
-
-        <section id="painel-lancamentos" role="tabpanel" aria-labelledby="aba-lancamentos" tabindex="0" class="hidden">
-            <div id="form-transacao" data-form-option="transacao" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                
-                <input type="text" id="descricao" placeholder="Descrição (ex: Aluguel, Supermercado)" required class="px-3 py-2 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                
-                <input type="number" min="0.01" step="0.01" id="valor" placeholder="Valor total (R$)" required class="px-3 py-2 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                
-                <select id="tipo" onchange="alternarCamposTipo()" class="px-3 py-2 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                    <option value="despesa">Despesa</option>
-                    <option value="receita">Receita</option>
-                </select>
-
-                <input type="date" id="data-lancamento" required aria-label="Data do lançamento" class="px-3 py-2 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                <select id="categoria" class="px-3 py-2 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                    <option value="Moradia">Moradia</option>
-                    <option value="Alimentação">Alimentação</option>
-                    <option value="Transporte">Transporte</option>
-                    <option value="Saúde">Saúde</option>
-                    <option value="Educação">Educação</option>
-                    <option value="Lazer">Lazer</option>
-                    <option value="Contas">Contas</option>
-                    <option value="Compras">Compras</option>
-                    <option value="Outros">Outros</option>
-                </select>
-                <select id="responsavel" class="px-3 py-2 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                    <option value="Ewerton">Ewerton</option>
-                    <option value="Blenda">Blenda</option>
-                    <option value="Casal">Casal (Ambos)</option>
-                </select>
-
-                <!-- Campos específicos para Despesa -->
-                <div id="bloco-despesa-extras" class="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <select id="forma-pagamento" onchange="alternarFormaPagamento()" class="px-3 py-2 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                        <option value="a_vista">À Vista / Pix / Débito</option>
-                        <option value="parcelado">Parcelado no Cartão</option>
+                <div id="form-transacao" data-form-option="transacao" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <input type="text" id="descricao" placeholder="Descrição (ex: Aluguel, Supermercado)" required class="px-3 py-2 border rounded-xl text-sm">
+                    <input type="number" min="0.01" step="0.01" id="valor" placeholder="Valor total (R$)" required class="px-3 py-2 border rounded-xl text-sm">
+                    <select id="tipo" onchange="alternarCamposTipo()" class="px-3 py-2 border rounded-xl text-sm">
+                        <option value="despesa">Despesa</option>
+                        <option value="receita">Receita</option>
                     </select>
-
-                    <!-- Se À Vista -->
-                    <select id="conta-origem" class="px-3 py-2 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                        <option value="Nubank">Conta Nubank</option>
-                        <option value="Itaú">Conta Itaú</option>
-                        <option value="Carteira">Dinheiro / Carteira</option>
-                        <option value="Outros">Outra Conta</option>
+                    <input type="date" id="data-lancamento" required class="px-3 py-2 border rounded-xl text-sm">
+                    <select id="categoria" class="px-3 py-2 border rounded-xl text-sm">
+                        <option value="Moradia">Moradia</option><option value="Alimentação">Alimentação</option><option value="Transporte">Transporte</option><option value="Saúde">Saúde</option><option value="Educação">Educação</option><option value="Lazer">Lazer</option><option value="Contas">Contas</option><option value="Compras">Compras</option><option value="Outros">Outros</option>
                     </select>
-
-                    <!-- Se Parcelado (Oculto inicialmente) -->
-                    <div id="bloco-parcelado" class="hidden sm:col-span-2 grid grid-cols-2 gap-2">
-                        <input type="text" id="cartao" list="opcoes-cartoes" placeholder="Selecione ou digite o cartão" class="px-3 py-2 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                        <datalist id="opcoes-cartoes">
-                            <option value="Nubank"></option>
-                            <option value="Nubank Ultravioleta"></option>
-                            <option value="Itaú"></option>
-                            <option value="Itaú Click"></option>
-                            <option value="Bradesco"></option>
-                            <option value="Santander"></option>
-                            <option value="Banco do Brasil"></option>
-                            <option value="Caixa"></option>
-                            <option value="Inter"></option>
-                            <option value="C6 Bank"></option>
-                            <option value="PicPay"></option>
-                            <option value="Mercado Pago"></option>
-                            <option value="BTG Pactual"></option>
-                            <option value="XP"></option>
-                            <option value="Outro cartão"></option>
-                        </datalist>
-                        <input type="number" id="parcelas" placeholder="Qtd Parcelas" min="2" max="120" value="2" class="px-3 py-2 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <select id="responsavel" class="px-3 py-2 border rounded-xl text-sm">
+                        <option value="Ewerton">Ewerton</option><option value="Blenda">Blenda</option><option value="Casal">Casal (Ambos)</option>
+                    </select>
+                    <div id="bloco-despesa-extras" class="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <select id="forma-pagamento" onchange="alternarFormaPagamento()" class="px-3 py-2 border rounded-xl text-sm">
+                            <option value="a_vista">À Vista / Pix / Débito</option>
+                            <option value="parcelado">Parcelado no Cartão</option>
+                        </select>
+                        <select id="conta-origem" class="px-3 py-2 border rounded-xl text-sm">
+                            <option value="Nubank">Conta Nubank</option><option value="Itaú">Conta Itaú</option><option value="Carteira">Dinheiro / Carteira</option><option value="Outros">Outra Conta</option>
+                        </select>
+                        <div id="bloco-parcelado" class="hidden sm:col-span-2 grid grid-cols-2 gap-2">
+                            <input type="text" id="cartao" list="opcoes-cartoes" placeholder="Cartão" class="px-3 py-2 border rounded-xl text-sm">
+                            <datalist id="opcoes-cartoes"></datalist>
+                            <input type="number" id="parcelas" placeholder="Parcelas" min="2" max="120" value="2" class="px-3 py-2 border rounded-xl text-sm">
+                        </div>
+                    </div>
+                    <div class="sm:col-span-3 flex gap-2">
+                        <button id="botao-cancelar-edicao" type="button" class="hidden bg-slate-100 text-slate-700 font-semibold py-2 px-4 rounded-xl text-xs">Cancelar edição</button>
                     </div>
                 </div>
-
-                <div class="sm:col-span-3 flex gap-2 mt-2">
-                    <button id="botao-cancelar-edicao" type="button" class="hidden bg-slate-100 text-slate-700 font-semibold py-2.5 px-4 rounded-xl text-sm">Cancelar edição</button>
-                </div>
             </div>
-
-        <!-- LISTA DE TRANSAÇÕES -->
-        <div class="bg-white p-5 rounded-2xl shadow-sm flex-1">
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-                <h2 class="text-sm font-bold text-slate-700">Histórico de Lançamentos</h2>
-                <div class="flex flex-wrap gap-2">
-                    <input type="month" id="mes-filtro" aria-label="Filtrar por mês" class="px-2 py-2 border rounded-lg text-sm">
-                    <select id="tipo-filtro" aria-label="Filtrar por tipo" class="px-2 py-2 border rounded-lg text-sm">
-                        <option value="">Todos os tipos</option>
-                        <option value="receita">Receitas</option>
-                        <option value="despesa">Despesas</option>
-                    </select>
-                    <select id="responsavel-filtro" aria-label="Filtrar por responsável" class="px-2 py-2 border rounded-lg text-sm">
-                        <option value="">Todos</option>
-                        <option value="Ewerton">Ewerton</option>
-                        <option value="Blenda">Blenda</option>
-                        <option value="Casal">Casal</option>
-                    </select>
-                    <select id="categoria-filtro" aria-label="Filtrar por categoria" class="px-2 py-2 border rounded-lg text-sm">
-                        <option value="">Todas as categorias</option>
-                        <option value="Moradia">Moradia</option>
-                        <option value="Alimentação">Alimentação</option>
-                        <option value="Transporte">Transporte</option>
-                        <option value="Saúde">Saúde</option>
-                        <option value="Educação">Educação</option>
-                        <option value="Lazer">Lazer</option>
-                        <option value="Contas">Contas</option>
-                        <option value="Compras">Compras</option>
-                        <option value="Receitas">Receitas</option>
-                        <option value="Outros">Outros</option>
-                    </select>
-                    <button type="button" id="botao-exportar" class="bg-emerald-50 text-emerald-700 px-3 py-2 rounded-lg text-sm font-semibold">Exportar CSV</button>
-                </div>
-            </div>
-            <p id="resultado-filtro" class="text-xs text-slate-400 mb-3"></p>
-            <div class="overflow-x-auto">
-                <table class="transactions-table w-full text-left border-collapse text-sm">
-                    <thead>
-                        <tr class="border-b text-slate-400 text-xs uppercase">
-                            <th class="py-2">Descrição</th>
-                            <th class="py-2">Responsável</th>
-                            <th class="py-2">Categoria</th>
-                            <th class="py-2">Detalhes / Pagamento</th>
-                            <th class="py-2">Tipo</th>
-                            <th class="py-2 text-right">Valor</th>
-                            <th class="py-2 text-center">Ações</th>
-                        </tr>
-                    </thead>
-                    <tbody id="tabela-transacoes">
-                        <!-- Preenchido via JavaScript -->
-                    </tbody>
-                </table>
-            </div>
-        </div>
-        </section>
+        </main>
     </div>
-    <button id="botao-fab" type="button" class="hidden rounded-full bg-indigo-600 px-5 py-3 font-semibold text-white shadow-lg sm:hidden" aria-label="Novo lançamento">+ Lançamento</button>
 
-    <!-- Script principal -->
+    <button id="botao-fab" type="button" class="hidden rounded-full bg-emerald-600 px-5 py-3 font-semibold text-white shadow-lg md:hidden" aria-label="Novo lançamento">+ Lançar</button>
+
     <script src="app.js"></script>
     <script type="module" src="app-motion.js"></script>
     <script>
@@ -535,29 +612,25 @@
                 const selecionada = aba === abaSelecionada;
                 aba.setAttribute('aria-selected', String(selecionada));
                 aba.tabIndex = selecionada ? 0 : -1;
-                aba.classList.toggle('border-indigo-600', selecionada);
-                aba.classList.toggle('text-indigo-700', selecionada);
-                aba.classList.toggle('border-transparent', !selecionada);
-                aba.classList.toggle('text-slate-500', !selecionada);
+                aba.classList.toggle('bg-emerald-50', selecionada);
+                aba.classList.toggle('text-emerald-700', selecionada);
+                aba.classList.toggle('font-semibold', selecionada);
+                aba.classList.toggle('text-slate-600', !selecionada);
+                aba.classList.toggle('font-medium', !selecionada);
             });
             paineis.forEach(painel => painel.classList.toggle('hidden', painel.id !== abaSelecionada.getAttribute('aria-controls')));
             if (moverFoco) abaSelecionada.focus();
             if (abaSelecionada.dataset.tab === 'dashboard') atualizarDashboard();
         }
 
-        abas.forEach((aba, indice) => {
-            aba.addEventListener('click', () => ativarAba(aba));
-            aba.addEventListener('keydown', event => {
-                let proximoIndice;
-                if (event.key === 'ArrowRight') proximoIndice = (indice + 1) % abas.length;
-                else if (event.key === 'ArrowLeft') proximoIndice = (indice - 1 + abas.length) % abas.length;
-                else if (event.key === 'Home') proximoIndice = 0;
-                else if (event.key === 'End') proximoIndice = abas.length - 1;
-                else return;
-                event.preventDefault();
-                ativarAba(abas[proximoIndice], true);
-            });
-        });
+        function abrirModalComOpcao(opcao) {
+            const select = document.getElementById('tipo-operacao');
+            select.value = opcao;
+            alternarFormularioUnificado();
+            abrirFormularioUnificado();
+        }
+
+        abas.forEach(aba => aba.addEventListener('click', () => ativarAba(aba)));
 
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {

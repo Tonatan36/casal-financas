@@ -1781,3 +1781,271 @@ document.addEventListener('DOMContentLoaded', () => {
     window.addEventListener('resize', atualizarDashboard);
     alternarFormularioUnificado();
 });
+// =========================================================================
+// EXTENSÃO VISUAL SAAS / FINTECH (BARRAS DE CATEGORIA + FLUXO SUAVE)
+// =========================================================================
+let graficoFluxoSuaveInstancia = null;
+
+const ICONES_CATEGORIA = {
+    Moradia: { icone: '🏠', cor: 'bg-indigo-100 text-indigo-600', barra: 'bg-indigo-500' },
+    Alimentação: { icone: '🛒', cor: 'bg-emerald-100 text-emerald-600', barra: 'bg-emerald-500' },
+    Transporte: { icone: '🚗', cor: 'bg-sky-100 text-sky-600', barra: 'bg-sky-500' },
+    Saúde: { icone: '💊', cor: 'bg-rose-100 text-rose-600', barra: 'bg-rose-500' },
+    Educação: { icone: '📚', cor: 'bg-violet-100 text-violet-600', barra: 'bg-violet-500' },
+    Lazer: { icone: '🎉', cor: 'bg-amber-100 text-amber-600', barra: 'bg-amber-500' },
+    Contas: { icone: '⚡', cor: 'bg-cyan-100 text-cyan-600', barra: 'bg-cyan-500' },
+    Compras: { icone: '🛍️', cor: 'bg-pink-100 text-pink-600', barra: 'bg-pink-500' },
+    Receitas: { icone: '💰', cor: 'bg-emerald-100 text-emerald-700', barra: 'bg-emerald-500' },
+    Outros: { icone: '📦', cor: 'bg-slate-100 text-slate-600', barra: 'bg-slate-500' }
+};
+
+function formatarTituloMes(mesISO) {
+    if (!mesISO) return 'Mês Atual';
+    const [ano, mes] = mesISO.split('-').map(Number);
+    const data = new Date(ano, mes - 1, 1);
+    return data.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+}
+
+function renderizarPainelSaaS() {
+    const mes = document.getElementById('mes-filtro').value || dataLocalISO().slice(0, 7);
+    const anterior = mesAnterior(mes);
+
+    // 1. Título do mês no cabeçalho
+    const tituloMes = document.getElementById('titulo-mes-atual');
+    if (tituloMes) tituloMes.textContent = formatarTituloMes(mes);
+
+    const transacoesMes = todasTransacoes.filter(t => (t.data_lancamento || '').startsWith(mes));
+    const transacoesAnterior = todasTransacoes.filter(t => (t.data_lancamento || '').startsWith(anterior));
+
+    const receitas = transacoesMes.filter(t => t.tipo === 'receita').reduce((s, t) => s + Number(t.valor), 0);
+    const despesas = transacoesMes.filter(t => t.tipo === 'despesa').reduce((s, t) => s + Number(t.valor), 0);
+    const saldo = receitas - despesas;
+
+    // 2. Taxa de Economia (%)
+    const taxaEconomia = receitas > 0 ? Math.max(-100, ((receitas - despesas) / receitas) * 100) : 0;
+    const elTaxa = document.getElementById('taxa-economia-valor');
+    if (elTaxa) {
+        elTaxa.textContent = `${taxaEconomia.toFixed(0)}%`;
+        elTaxa.className = `text-4xl font-extrabold tracking-tight ${taxaEconomia >= 20 ? 'text-emerald-600' : (taxaEconomia >= 0 ? 'text-amber-500' : 'text-rose-600')}`;
+    }
+
+    // 3. Card de Pendências (Recorrências pendentes + Contas agendadas não pagas no mês)
+    const recPendentes = transacoesMes.filter(t => t.recorrencia_id && t.status_pagamento === 'pendente');
+    const contasPendentes = contasAgendadas.filter(c => !c.pago && (c.data_vencimento || '').startsWith(mes));
+    const totalPendencias = recPendentes.length + contasPendentes.length;
+
+    const badgePend = document.getElementById('badge-pendencias');
+    const txtPend = document.getElementById('texto-pendencias');
+    const subPend = document.getElementById('subtexto-pendencias');
+    if (badgePend && txtPend && subPend) {
+        badgePend.textContent = String(totalPendencias);
+        badgePend.className = `w-12 h-12 rounded-full text-white font-extrabold text-lg flex items-center justify-center shadow-sm mb-3 ${totalPendencias > 0 ? 'bg-amber-400' : 'bg-emerald-500'}`;
+        txtPend.textContent = totalPendencias > 0
+            ? `${totalPendencias} pendência(s) neste mês`
+            : 'Tudo em dia neste mês';
+        subPend.textContent = totalPendencias > 0
+            ? `${recPendentes.length} recorrência(s) e ${contasPendentes.length} conta(s) aguardando baixa`
+            : 'Nenhuma recorrência ou conta pendente';
+    }
+
+    // 4. Gastos por Categoria com Barras Horizontais
+    const containerCategorias = document.getElementById('lista-categorias-progresso');
+    if (containerCategorias) {
+        const gastosCat = transacoesMes
+            .filter(t => t.tipo === 'despesa')
+            .reduce((acc, t) => {
+                const cat = t.categoria || 'Outros';
+                acc[cat] = (acc[cat] || 0) + Number(t.valor);
+                return acc;
+            }, {});
+
+        const ordenadas = Object.entries(gastosCat).sort((a, b) => b[1] - a[1]);
+        containerCategorias.replaceChildren();
+
+        if (ordenadas.length === 0) {
+            containerCategorias.innerHTML = '<p class="text-xs text-slate-400 py-6 text-center">Sem despesas lançadas neste mês.</p>';
+        } else {
+            ordenadas.slice(0, 6).forEach(([cat, valor]) => {
+                const metaVisual = ICONES_CATEGORIA[cat] || ICONES_CATEGORIA.Outros;
+                const orc = orcamentosCategoria.find(o => o.categoria === cat && o.mes_referencia.startsWith(mes));
+                const limite = orc ? Number(orc.limite) : 0;
+                const pctTotal = despesas > 0 ? (valor / despesas) * 100 : 0;
+                const pctBarra = limite > 0 ? Math.min(100, (valor / limite) * 100) : Math.min(100, pctTotal);
+                const corBarra = limite > 0 && valor > limite ? 'bg-rose-500' : metaVisual.barra;
+
+                const row = document.createElement('div');
+                row.className = 'flex items-center gap-3';
+                row.innerHTML = `
+                    <div class="w-9 h-9 rounded-full ${metaVisual.cor} flex items-center justify-center text-sm shrink-0">${metaVisual.icone}</div>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex justify-between items-baseline text-xs mb-1">
+                            <span class="font-semibold text-slate-700 truncate">${escaparHtml(cat)}</span>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <strong class="text-slate-800">${moeda.format(valor)}</strong>
+                                <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">${pctTotal.toFixed(0)}%</span>
+                            </div>
+                        </div>
+                        <div class="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                            <div class="${corBarra} h-full rounded-full transition-all duration-500" style="width: ${pctBarra}%"></div>
+                        </div>
+                        ${limite > 0 ? `<p class="text-[10px] text-slate-400 mt-0.5">Orçado: ${moeda.format(limite)}</p>` : ''}
+                    </div>
+                `;
+                containerCategorias.appendChild(row);
+            });
+        }
+    }
+
+    // 5. Gráfico Suave de Fluxo de Saldo (Atual vs. Mês Anterior)
+    const canvasFluxo = document.getElementById('grafico-fluxo-suave');
+    if (canvasFluxo && window.Chart) {
+        const serieDiaria = (lista, mesRef) => {
+            const [a, m] = mesRef.split('-').map(Number);
+            const dias = new Date(a, m, 0).getDate();
+            let acumulado = 0;
+            const pontos = [];
+            for (let d = 1; d <= 31; d++) {
+                if (d <= dias) {
+                    const diaStr = `${mesRef}-${String(d).padStart(2, '0')}`;
+                    const mov = lista
+                        .filter(t => t.data_lancamento === diaStr)
+                        .reduce((s, t) => s + (t.tipo === 'receita' ? 1 : -1) * Number(t.valor), 0);
+                    acumulado += mov;
+                    pontos.push(acumulado);
+                } else {
+                    pontos.push(null);
+                }
+            }
+            return pontos;
+        };
+
+        const dadosAtual = serieDiaria(transacoesMes, mes);
+        const dadosAnterior = serieDiaria(transacoesAnterior, anterior);
+        const ultimoValor = [...dadosAtual].filter(v => v !== null).at(-1) || 0;
+
+        const elSaldoFinal = document.getElementById('saldo-final-projetado');
+        if (elSaldoFinal) {
+            elSaldoFinal.textContent = `${ultimoValor >= 0 ? '+' : ''}${moeda.format(ultimoValor)}`;
+            elSaldoFinal.className = `text-sm font-bold ${ultimoValor >= 0 ? 'text-emerald-600' : 'text-rose-600'}`;
+        }
+
+        if (graficoFluxoSuaveInstancia) graficoFluxoSuaveInstancia.destroy();
+        graficoFluxoSuaveInstancia = new Chart(canvasFluxo, {
+            type: 'line',
+            data: {
+                labels: Array.from({ length: 31 }, (_, i) => String(i + 1)),
+                datasets: [
+                    {
+                        label: formatarTituloMes(mes),
+                        data: dadosAtual,
+                        borderColor: '#10b981',
+                        backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                        borderWidth: 2.5,
+                        fill: true,
+                        tension: 0.35,
+                        pointRadius: 0,
+                        pointHoverRadius: 5
+                    },
+                    {
+                        label: formatarTituloMes(anterior),
+                        data: dadosAnterior,
+                        borderColor: '#cbd5e1',
+                        borderDash: [5, 5],
+                        borderWidth: 1.8,
+                        fill: false,
+                        tension: 0.35,
+                        pointRadius: 0
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: ctx => `${ctx.dataset.label}: ${moeda.format(ctx.parsed.y || 0)}`
+                        }
+                    }
+                },
+                scales: {
+                    x: { grid: { display: false }, ticks: { color: '#94a3b8', font: { size: 10 }, maxTicksLimit: 10 } },
+                    y: { grid: { color: '#f1f5f9' }, ticks: { color: '#94a3b8', font: { size: 10 } } }
+                }
+            }
+        });
+    }
+
+    // 6. Lista Limpa de Transações Recentes no Painel
+    const listaRecentes = document.getElementById('lista-transacoes-recentes');
+    if (listaRecentes) {
+        listaRecentes.replaceChildren();
+        if (transacoesMes.length === 0) {
+            listaRecentes.innerHTML = '<p class="text-xs text-slate-400 py-4 text-center">Nenhum lançamento registrado neste mês.</p>';
+        } else {
+            transacoesMes.slice(0, 8).forEach(t => {
+                const cat = t.categoria || 'Outros';
+                const metaVisual = ICONES_CATEGORIA[cat] || ICONES_CATEGORIA.Outros;
+                const receita = t.tipo === 'receita';
+                const item = document.createElement('div');
+                item.className = 'py-3 flex items-center justify-between gap-3 hover:bg-slate-50/80 px-2 rounded-xl transition';
+                item.innerHTML = `
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div class="w-9 h-9 rounded-full ${metaVisual.cor} flex items-center justify-center text-sm shrink-0">${metaVisual.icone}</div>
+                        <div class="min-w-0">
+                            <p class="text-sm font-semibold text-slate-800 truncate">${escaparHtml(t.descricao)}</p>
+                            <p class="text-xs text-slate-400">${t.data_lancamento} · ${escaparHtml(t.responsavel)} · ${escaparHtml(cat)}</p>
+                        </div>
+                    </div>
+                    <span class="text-sm font-bold shrink-0 ${receita ? 'text-emerald-600' : 'text-rose-500'}">
+                        ${receita ? '+' : '-'}${moeda.format(Number(t.valor))}
+                    </span>
+                `;
+                listaRecentes.appendChild(item);
+            });
+        }
+    }
+
+    // 7. Atualizar resumo no rodapé da Sidebar
+    const sbBase = document.getElementById('sidebar-saldo-base');
+    const sbFat = document.getElementById('sidebar-faturas');
+    const sbDiv = document.getElementById('sidebar-dividas');
+    if (sbBase) sbBase.textContent = moeda.format(Number(configuracaoFluxoCaixa?.saldo_base || 0));
+    if (sbFat) sbFat.textContent = document.getElementById('indicador-faturas')?.textContent || 'R$ 0,00';
+    if (sbDiv) sbDiv.textContent = document.getElementById('indicador-dividas')?.textContent || 'R$ 0,00';
+}
+
+// Intercepta atualizarDashboard para sempre atualizar o novo painel visual
+const _atualizarDashboardOriginal = atualizarDashboard;
+atualizarDashboard = function () {
+    _atualizarDashboardOriginal();
+    renderizarPainelSaaS();
+};
+
+// Eventos dos botões < e > do seletor de mês e do botão de pendências
+document.addEventListener('DOMContentLoaded', () => {
+    const inputMes = document.getElementById('mes-filtro');
+    const btnAnt = document.getElementById('botao-mes-anterior');
+    const btnProx = document.getElementById('botao-mes-proximo');
+    const btnPend = document.getElementById('botao-resolver-pendencias');
+
+    if (btnAnt && inputMes) {
+        btnAnt.addEventListener('click', () => {
+            inputMes.value = mesAnterior(inputMes.value || dataLocalISO().slice(0, 7));
+            inputMes.dispatchEvent(new Event('change'));
+        });
+    }
+    if (btnProx && inputMes) {
+        btnProx.addEventListener('click', () => {
+            inputMes.value = proximoMes(inputMes.value || dataLocalISO().slice(0, 7));
+            inputMes.dispatchEvent(new Event('change'));
+        });
+    }
+    if (btnPend) {
+        btnPend.addEventListener('click', () => {
+            ativarAba(document.getElementById('aba-recorrentes'));
+        });
+    }
+});
