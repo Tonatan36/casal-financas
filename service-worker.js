@@ -1,8 +1,11 @@
-const CACHE_NAME = 'financas-casal-v9';
+const CACHE_NAME = 'financas-casal-v10';
 const APP_SHELL = [
     './',
     './index.html',
     './app.js',
+    './kpis.js',
+    './offline-queue.js',
+    './melhorias.js',
     './app-motion.js',
     './manifest.webmanifest',
     './icons/icon.svg',
@@ -90,4 +93,14 @@ self.addEventListener('fetch', event => {
                 return response;
             }))
     );
+});
+
+self.addEventListener('sync', event => {
+    if (event.tag === 'financas-casal-sync') {
+        event.waitUntil(
+            self.clients.matchAll({ includeUncontrolled: true }).then(clients => {
+                clients.forEach(client => client.postMessage({ tipo: 'financas-casal-sync' }));
+            })
+        );
+    }
 });
