@@ -27,7 +27,11 @@ def executar_pipeline_analitico():
         return
 
     df_trans["valor"] = pd.to_numeric(df_trans["valor"], errors="coerce").fillna(0)
-    df_trans["data"] = pd.to_datetime(df_trans["data"])
+    # O app grava a data em "data_lancamento"; versões antigas usavam "data".
+    coluna_data = "data_lancamento" if "data_lancamento" in df_trans.columns else "data"
+    if coluna_data not in df_trans.columns:
+        raise ValueError("Coluna de data não encontrada (esperado data_lancamento ou data)")
+    df_trans["data"] = pd.to_datetime(df_trans[coluna_data])
     df_trans["mes_ano"] = df_trans["data"].dt.to_period("M").astype(str)
 
     mes_atual = df_trans["mes_ano"].max()
@@ -72,6 +76,54 @@ def executar_pipeline_analitico():
     caminho_csv = f"exports/base_analitica_{mes_atual}.csv"
     df_trans.to_csv(caminho_csv, index=False, sep=";", decimal=",")
     print(f"\n✅ Base normalizada exportada com sucesso para: {caminho_csv}")
+
+    # Resumo de fechamento do mês (mesma lógica de resumoFechamento em kpis.js)
+    gastos_mes = df_mes[df_mes["tipo"] == "despesa"].groupby("categoria")["valor"].sum()
+    top3 = [
+        {
+            "categoria": cat,
+            "valor": float(val),
+            "percentual": (float(val) / despesas * 100) if despesas > 0 else 0,
+        }
+        for cat, val in gastos_mes.sort_values(ascending=False).head(3).items()
+    ]
+    if receitas <= 0:
+        decisao = "Sem receitas no mês: revise o planejamento antes de fechar o próximo mês."
+    elif taxa_poupanca < 0:
+        maior = top3[0]["categoria"] if top3 else "a maior despesa"
+        decisao = f"Mês no vermelho: cortar primeiro {maior} no próximo mês."
+    elif top3 and top3[0]["percentual"] > 40:
+        decisao = f"Revisar o orçamento de {top3[0]['categoria']}, que concentrou {top3[0]['percentual']:.0f}% das despesas."
+    elif taxa_poupanca >= 20:
+        decisao = "Ritmo bom: direcionar o saldo do mês para a meta mais próxima do prazo."
+    else:
+        decisao = "Manter o ritmo e tentar elevar a poupança em 5 pontos no próximo mês."
+
+    print(f"\n🔒 RESUMO DE FECHAMENTO ({mes_atual})")
+    print("-" * 40)
+    for item in top3:
+        print(f"{item['categoria']}: R$ {item['valor']:,.2f} ({item['percentual']:.0f}% das despesas)")
+    print(f"Decisão: {decisao}")
+    print("-" * 40)
+
+    caminho_md = f"exports/resumo_fechamento_{mes_atual}.md"
+    linhas_md = [
+        f"# Resumo de fechamento — {mes_atual}",
+        "",
+        f"- Receitas: R$ {receitas:,.2f}",
+        f"- Despesas: R$ {despesas:,.2f}",
+        f"- Saldo: R$ {saldo:,.2f}",
+        f"- Taxa de poupança: {taxa_poupanca:.1f}%",
+        "",
+        "## Top 3 categorias",
+        "",
+    ]
+    for item in top3:
+        linhas_md.append(f"- {item['categoria']}: R$ {item['valor']:,.2f} ({item['percentual']:.0f}% das despesas)")
+    linhas_md += ["", f"## Decisão para o próximo mês", "", decisao, ""]
+    with open(caminho_md, "w", encoding="utf-8") as arquivo_md:
+        arquivo_md.write("\n".join(linhas_md))
+    print(f"✅ Resumo de fechamento salvo em: {caminho_md}")
 
 
 if __name__ == "__main__":

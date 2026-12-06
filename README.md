@@ -7,6 +7,10 @@ Aplicação web responsiva para acompanhar receitas e despesas compartilhadas. A
 - Lançamentos de receitas e despesas, filtros e exportação CSV.
 - Modal inteligente com um formulário único para lançamentos, planejamento, simulações e cadastros financeiros.
 - Dashboard com receitas, despesas, saldo, categorias e gráficos mensais.
+- KPIs na home: taxa de poupança do mês, gasto vs. previsto (com as 3 categorias mais estouradas) e saldo projetado no fim do mês.
+- Comparativo mês a mês por categoria, com variação em reais e em percentual.
+- Acerto de contas do casal: quanto cada um deve ao outro no mês, a partir do rateio.
+- Projeção da fatura do cartão para os próximos 2 meses e alerta de meta atrasada, com aporte mensal sugerido.
 - Planejamento do mês com rendas de Ewerton e Blenda, renda familiar e despesas previstas.
 - Séries recorrentes mensais para salários e despesas. O app gera somente a competência solicitada, relaciona cada lançamento à sua série e usa uma chave única no banco para não duplicar ocorrências. As séries podem ser pausadas e retomadas.
 - Contas a pagar e receber com vencimento, recorrência, status pago/pendente e avisos para vencidas ou com vencimento nos próximos três dias.
@@ -19,7 +23,7 @@ Aplicação web responsiva para acompanhar receitas e despesas compartilhadas. A
 - Fundos sazonais com sugestão de provisão mensal e metas com aporte sugerido por prazo.
 - Fechamento mensal com resumo e bloqueio no banco para impedir alterações retroativas em transações.
 - Supabase Realtime para atualizar os dados entre dispositivos.
-- PWA instalável. A sincronização de dados exige conexão com a internet.
+- PWA instalável. Lançamentos feitos sem internet entram numa fila offline e são sincronizados quando a conexão volta; a sincronização de dados entre dispositivos exige conexão com a internet.
 
 ## Configuração
 
@@ -68,4 +72,28 @@ Não há suíte de testes automatizada configurada. Para uma verificação rápi
 
 ```sh
 node --check app.js
+node --check kpis.js
+node --check offline-queue.js
+node --check melhorias.js
 ```
+
+## Melhorias (KPIs, acerto, faturas, fechamento e offline)
+
+Arquivos novos, carregados em `index.html` depois de `app.js`:
+- `kpis.js` — funções puras de cálculo, sem DOM nem Supabase.
+- `offline-queue.js` — fila offline em `localStorage` e sincronização via Background Sync.
+- `melhorias.js` — integração com o dashboard (envolve `atualizarDashboard` e `adicionarTransacao` sem alterar o `app.js`).
+
+### Definições usadas
+- **Taxa de poupança do mês:** `(Receitas - Despesas) / Receitas`.
+- **Gasto vs. previsto:** despesas realizadas / despesas previstas no mês.
+- **Saldo projetado no fim do mês:** saldo base + movimentos após a `data_base` até o último dia real do mês (transações do mês + contas pendentes com vencimento no mês). O último dia é calculado de verdade — fevereiro e meses de 30 dias não usam mais o dia 31.
+- **Acerto de contas:** a parte de cada um é o `percentual_ewerton` registrado no lançamento; quem pagou é o `responsavel` (despesa do Casal é meio a meio). Quem deve é quem ficou com uma parte maior do que pagou.
+- **Projeção de fatura:** soma das despesas no cartão por fatura dos próximos 2 meses, desconsiderando faturas já marcadas como pagas.
+- **Alerta de meta atrasada:** falta = valor alvo − valor atual; aporte sugerido = falta / meses restantes até a data limite.
+
+### Resumo de fechamento
+Ao fechar o mês, o app mostra as 3 categorias que mais pesaram e 1 decisão para o mês seguinte. O pipeline `analise_financeira.py` gera o mesmo resumo e salva `exports/resumo_fechamento_<mes>.md`. O pipeline aceita a coluna de data como `data_lancamento` (a que o app grava) ou `data`.
+
+### Offline
+Sem internet, um lançamento novo é guardado na fila offline (só o lançamento, sem senha, token ou chave do Supabase) e enviado quando a conexão volta, via Background Sync do service worker (tag `financas-casal-sync`) ou pelo evento `online`. Meses fechados continuam bloqueados. O service worker está na versão `financas-casal-v10` e inclui os novos arquivos no cache.
