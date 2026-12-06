@@ -71,7 +71,15 @@
         const saldoBase = numero(opcoes.saldoBase);
         const dataBase = opcoes.dataBase || '';
         const mes = opcoes.mes || '';
-        const fimDoMes = mes ? mes + '-31' : '';
+        const fimDoMes = (() => {
+            if (!mes) return '';
+            const partes = mes.split('-');
+            const ano = Number(partes[0]);
+            const mesNumero = Number(partes[1]);
+            if (!Number.isFinite(ano) || !Number.isFinite(mesNumero) || mesNumero < 1 || mesNumero > 12) return '';
+            const ultimoDia = new Date(ano, mesNumero, 0).getDate();
+            return mes + '-' + String(ultimoDia).padStart(2, '0');
+        })();
         let projecao = saldoBase;
         (opcoes.transacoes || []).forEach(item => {
             const data = item.data_lancamento || '';
