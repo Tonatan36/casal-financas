@@ -2,6 +2,8 @@
 // Carregado DEPOIS de app.js, kpis.js, offline-queue.js e melhorias.js.
 // Não altera os arquivos existentes: acrescenta no topo do painel o
 // "Mês em 5 segundos", favoritos de 1 toque e lançamento rápido de 3 toques,
+// Mobile intuitivo: botão fixo no polegar, modal como folha de baixo,
+// alvos de toque grandes, safe-area e números grandes no celular.
 // reaproveitando o formulário e o salvar atuais (rateio, offline e Realtime
 // continuam pelo mesmo caminho). O modal completo de 12 operações continua
 // acessível pelo botão "+ Nova operação".
@@ -65,6 +67,47 @@
         }).sort(function (a, b) { return a.data_vencimento < b.data_vencimento ? -1 : 1; });
     }
 
+
+    // ---------- estilo mobile (injetado, sem reescrever o app) ----------
+    function garantirEstiloMobile() {
+        if (el('lote1-estilo-mobile')) return;
+        var estilo = document.createElement('style');
+        estilo.id = 'lote1-estilo-mobile';
+        estilo.textContent =
+            '#lote1-fixo{display:none}' +
+            '#lote1-favoritos{scrollbar-width:none}#lote1-favoritos::-webkit-scrollbar{display:none}' +
+            '@media (max-width:640px){' +
+            'body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}' +
+            '#lote1-abrir-rapido{display:none}' +
+            '#lote1-fixo{display:block;position:fixed;left:16px;right:16px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:40;min-height:60px;border-radius:20px;background:#059669;color:#fff;font-size:19px;font-weight:800;box-shadow:0 10px 28px rgba(5,150,105,.45)}' +
+            '#lote1-fixo:active{transform:scale(.98)}' +
+            '#lote1-cards{grid-template-columns:1fr 1fr!important;gap:10px}' +
+            '.lote1-card-num{font-size:24px!important;line-height:1.15;white-space:nowrap}' +
+            '.lote1-card-rot{font-size:14px!important}' +
+            '#lote1-acerto,#lote1-vencendo{font-size:16px;line-height:1.45}' +
+            '#lote1-favoritos{flex-wrap:nowrap!important;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px}' +
+            '#lote1-favoritos button{flex:0 0 auto;min-height:52px;font-size:16px;padding:12px 18px}' +
+            '#lote1-modal{padding:0!important;align-items:flex-end!important}' +
+            '#lote1-folha{border-radius:28px 28px 0 0!important;max-height:94dvh;padding:14px 18px calc(18px + env(safe-area-inset-bottom))!important}' +
+            '#lote1-alca{width:48px;height:5px;border-radius:99px;background:#cbd5e1;margin:0 auto 10px}' +
+            '.lote1-tipo{min-height:56px;font-size:18px}' +
+            '#lote1-valor{font-size:34px!important;min-height:68px}' +
+            '.lote1-categoria{min-height:60px;font-size:15px}' +
+            '.lote1-responsavel{min-height:52px;font-size:16px}' +
+            '#lote1-descricao,#lote1-data{font-size:16px;min-height:52px}' +
+            '#lote1-salvar{position:sticky;bottom:0;min-height:62px;font-size:19px;box-shadow:0 -8px 20px rgba(255,255,255,.9)}' +
+            '#lote1-fechar{min-width:48px;min-height:48px;font-size:20px}' +
+            '}';
+        document.head.appendChild(estilo);
+        if (!el('lote1-fixo')) {
+            var fixo = document.createElement('button');
+            fixo.type = 'button'; fixo.id = 'lote1-fixo'; fixo.textContent = '+ Lançar rápido';
+            fixo.setAttribute('aria-label', 'Lançar rápido');
+            fixo.addEventListener('click', function () { abrirRapido(); });
+            document.body.appendChild(fixo);
+        }
+    }
+
     // ---------- seção no topo do painel ----------
     function garantirSecao() {
         var painel = el('painel-dashboard');
@@ -103,12 +146,13 @@
     }
 
     function cartao(rotulo, valor, cor) {
-        return '<div class="bg-slate-50 rounded-2xl p-3"><p class="text-xs text-slate-500">' + rotulo +
-            '</p><p class="text-lg font-extrabold ' + cor + '">' + moedaFmt(valor) + '</p></div>';
+        return '<div class="bg-slate-50 rounded-2xl p-3 min-w-0"><p class="lote1-card-rot text-sm text-slate-500">' + rotulo +
+            '</p><p class="lote1-card-num text-2xl font-extrabold ' + cor + '">' + moedaFmt(valor) + '</p></div>';
     }
 
     function renderizar() {
         try {
+            garantirEstiloMobile();
             if (!garantirSecao()) return;
             var mes = mesSelecionado();
             var doMes = transacoes().filter(function (i) { return (i.data_lancamento || '').startsWith(mes); });
@@ -141,11 +185,11 @@
 
             var favs = favoritos(transacoes(), 6);
             var caixa = el('lote1-favoritos');
-            caixa.innerHTML = favs.length ? '' : '<span class="text-xs text-slate-400">Lance algumas vezes que os favoritos aparecem aqui.</span>';
+            caixa.innerHTML = favs.length ? '' : '<span class="text-sm text-slate-400">Lance algumas vezes que os favoritos aparecem aqui.</span>';
             favs.forEach(function (fav) {
                 var botao = document.createElement('button');
                 botao.type = 'button';
-                botao.className = 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold text-sm px-3.5 py-2.5 rounded-full';
+                botao.className = 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold text-base px-4 py-3 rounded-full min-h-[52px]';
                 botao.textContent = fav.descricao + ' · ' + moedaFmt(fav.valor);
                 botao.addEventListener('click', function () { abrirRapido(fav); });
                 caixa.appendChild(botao);
@@ -162,22 +206,23 @@
         fundo.id = 'lote1-modal';
         fundo.className = 'fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-slate-900/50 p-3';
         fundo.innerHTML =
-            '<div class="bg-white rounded-3xl w-full max-w-md p-5 space-y-4 max-h-[92vh] overflow-y-auto">' +
+            '<div id="lote1-folha" class="bg-white rounded-3xl w-full max-w-md p-5 space-y-4 max-h-[92vh] overflow-y-auto">' +
+            '<div id="lote1-alca"></div>' +
             '<div class="flex items-center justify-between"><h2 class="font-bold text-slate-800 text-lg">Lançar rápido</h2>' +
             '<button type="button" id="lote1-fechar" class="text-slate-400 font-bold px-2">✕</button></div>' +
             '<div class="grid grid-cols-2 gap-2">' +
-            '<button type="button" data-lote1-tipo="despesa" class="lote1-tipo py-2.5 rounded-xl font-bold">Saiu</button>' +
-            '<button type="button" data-lote1-tipo="receita" class="lote1-tipo py-2.5 rounded-xl font-bold">Entrou</button></div>' +
-            '<label class="block"><span class="text-xs font-semibold text-slate-500">Valor (R$)</span>' +
+            '<button type="button" data-lote1-tipo="despesa" class="lote1-tipo py-3.5 rounded-xl font-bold text-lg min-h-[56px]">Saiu</button>' +
+            '<button type="button" data-lote1-tipo="receita" class="lote1-tipo py-3.5 rounded-xl font-bold text-lg min-h-[56px]">Entrou</button></div>' +
+            '<label class="block"><span class="text-sm font-semibold text-slate-500">Valor (R$)</span>' +
             '<input id="lote1-valor" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0,00" class="mt-1 w-full text-2xl font-extrabold border border-slate-200 rounded-2xl px-4 py-3"></label>' +
-            '<div><p class="text-xs font-semibold text-slate-500 mb-2">Categoria</p>' +
+            '<div><p class="text-sm font-semibold text-slate-500 mb-2">Categoria</p>' +
             '<div id="lote1-categorias" class="grid grid-cols-3 gap-2"></div></div>' +
             '<input id="lote1-descricao" type="text" placeholder="Descrição (opcional)" class="w-full border border-slate-200 rounded-2xl px-4 py-3 text-sm">' +
             '<div class="grid grid-cols-3 gap-2">' +
             ['Ewerton', 'Blenda', 'Casal'].map(function (nome) {
-                return '<button type="button" data-lote1-responsavel="' + nome + '" class="lote1-responsavel py-2.5 rounded-xl font-semibold text-sm">' + nome + '</button>';
+                return '<button type="button" data-lote1-responsavel="' + nome + '" class="lote1-responsavel py-3 rounded-xl font-semibold text-base min-h-[52px]">' + nome + '</button>';
             }).join('') + '</div>' +
-            '<label class="block text-xs font-semibold text-slate-500">Data' +
+            '<label class="block text-sm font-semibold text-slate-500">Data' +
             '<input id="lote1-data" type="date" class="mt-1 w-full border border-slate-200 rounded-2xl px-4 py-2.5 text-sm"></label>' +
             '<button type="button" id="lote1-salvar" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-base py-3.5 rounded-2xl">Salvar</button>' +
             '<p class="text-center text-xs text-slate-400">Precisa de parcelas, cartão ou outra operação? Use “+ Nova operação”.</p>' +
@@ -189,7 +234,7 @@
             var botao = document.createElement('button');
             botao.type = 'button';
             botao.dataset.lote1Categoria = par[0];
-            botao.className = 'lote1-categoria py-3 rounded-2xl font-semibold text-sm';
+            botao.className = 'lote1-categoria py-3.5 rounded-2xl font-semibold text-base min-h-[60px]';
             botao.textContent = par[1] + ' ' + par[0];
             botao.addEventListener('click', function () { estado.categoria = par[0]; pintarSelecoes(); });
             grade.appendChild(botao);
@@ -208,15 +253,15 @@
     function pintarSelecoes() {
         document.querySelectorAll('.lote1-tipo').forEach(function (b) {
             var ativo = b.dataset.lote1Tipo === estado.tipo;
-            b.className = 'lote1-tipo py-2.5 rounded-xl font-bold ' + (ativo ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600');
+            b.className = 'lote1-tipo py-3.5 rounded-xl font-bold text-lg min-h-[56px] ' + (ativo ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600');
         });
         document.querySelectorAll('.lote1-categoria').forEach(function (b) {
             var ativo = b.dataset.lote1Categoria === estado.categoria;
-            b.className = 'lote1-categoria py-3 rounded-2xl font-semibold text-sm ' + (ativo ? 'bg-emerald-600 text-white' : 'bg-slate-50 text-slate-700');
+            b.className = 'lote1-categoria py-3.5 rounded-2xl font-semibold text-base min-h-[60px] ' + (ativo ? 'bg-emerald-600 text-white' : 'bg-slate-50 text-slate-700');
         });
         document.querySelectorAll('.lote1-responsavel').forEach(function (b) {
             var ativo = b.dataset.lote1Responsavel === estado.responsavel;
-            b.className = 'lote1-responsavel py-2.5 rounded-xl font-semibold text-sm ' + (ativo ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600');
+            b.className = 'lote1-responsavel py-3 rounded-xl font-semibold text-base min-h-[52px] ' + (ativo ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600');
         });
     }
 
