@@ -15,7 +15,7 @@
         ['Saúde', '💊'], ['Educação', '📚'], ['Lazer', '🎉'],
         ['Contas', '⚡'], ['Compras', '🛍️'], ['Outros', '📦']
     ];
-    var estado = { tipo: 'despesa', categoria: 'Alimentação', responsavel: 'Casal' };
+    var estado = { tipo: 'despesa', categoria: 'Alimentação', responsavel: 'Casal', forma: 'pix', cartao: '', parcelas: 1 };
 
     function el(id) { return document.getElementById(id); }
     function numero(v) { var n = Number(v); return Number.isFinite(n) ? n : 0; }
@@ -38,6 +38,72 @@
     }
     function transacoes() { return (typeof todasTransacoes !== 'undefined' && Array.isArray(todasTransacoes)) ? todasTransacoes : []; }
     function contas() { return (typeof contasAgendadas !== 'undefined' && Array.isArray(contasAgendadas)) ? contasAgendadas : []; }
+
+
+    // ---------- foto da nota: heurísticas puras (testáveis) ----------
+    function semAcento(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+    function valorBR(t) {
+        var m = String(t || '').replace(/\s/g, '').match(/(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})/);
+        return m ? Number(m[1].replace(/\./g, '').replace(',', '.')) : 0;
+    }
+    function categoriaDoLugar(texto) {
+        var t = semAcento(texto);
+        if (/(mercado|supermercado|atacadao|atacarejo|mercearia|hortifruti|padaria|restaurante|lanchonete|pizzaria|hamburgueria|acai|ifood)/.test(t)) return 'Alimentação';
+        if (/(posto|combustivel|gasolina|etanol|diesel|auto posto)/.test(t)) return 'Transporte';
+        if (/(farmacia|drogaria|clinica|hospital|laboratorio)/.test(t)) return 'Saúde';
+        if (/(escola|faculdade|curso|livraria|papelaria)/.test(t)) return 'Educação';
+        if (/(cinema|teatro|show|parque)/.test(t)) return 'Lazer';
+        if (/(loja|shopping|magazine|calcados|roupas|eletronicos)/.test(t)) return 'Compras';
+        return '';
+    }
+    function extrairCupom(texto) {
+        var linhas = String(texto || '').split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+        var junto = semAcento(texto);
+        var valor = 0, candidatos = [];
+        linhas.forEach(function (linha) {
+            var l = semAcento(linha), v = valorBR(linha);
+            if (!v) return;
+            if (/(total|valor a pagar|valor pago|total rs|vl total)/.test(l) && !/(subtotal|troco|desconto|itens)/.test(l)) candidatos.push(v);
+        });
+        if (candidatos.length) valor = Math.max.apply(null, candidatos);
+        else {
+            var todos = linhas.filter(function (l) { return !/(troco|desconto)/.test(semAcento(l)); }).map(valorBR).filter(Boolean);
+            if (todos.length) valor = Math.max.apply(null, todos);
+        }
+        var data = '';
+        var md = String(texto || '').match(/(\d{2})\/(\d{2})\/(\d{4})/);
+        if (md && +md[1] >= 1 && +md[1] <= 31 && +md[2] >= 1 && +md[2] <= 12) data = md[3] + '-' + md[2] + '-' + md[1];
+        var lugar = '';
+        for (var i = 0; i < Math.min(linhas.length, 6); i++) {
+            var l2 = linhas[i];
+            if (/[A-Za-zÀ-ÿ]{3,}/.test(l2) && !/(cnpj|cpf|cupom|documento|extrato|nota fiscal|consumidor|endereco|telefone|fone)/i.test(semAcento(l2)) && !/^\d/.test(l2)) { lugar = l2.replace(/\s+/g, ' ').slice(0, 60); break; }
+        }
+        var forma = '';
+        if (/\bpix\b/.test(junto)) forma = 'pix';
+        else if (/(credito|cartao de credito|cred\.|visa|mastercard|master card|elo|hipercard|amex)/.test(junto) && !/debito/.test(junto)) forma = 'credito';
+        else if (/(debito|cartao de debito|deb\.)/.test(junto)) forma = 'debito';
+        else if (/(dinheiro|especie)/.test(junto)) forma = 'dinheiro';
+        if (/(credito)/.test(junto)) forma = 'credito';
+        if (/(debito)/.test(junto) && forma !== 'credito') forma = 'debito';
+        var bandeira = '';
+        ['visa', 'mastercard', 'elo', 'hipercard', 'amex', 'diners'].forEach(function (b) { if (!bandeira && junto.indexOf(b) >= 0) bandeira = b === 'mastercard' ? 'Mastercard' : b.charAt(0).toUpperCase() + b.slice(1); });
+        if (!bandeira && /master card/.test(junto)) bandeira = 'Mastercard';
+        var finalCartao = '';
+        var mf = String(texto || '').match(/(?:\*{2,}|x{2,}|•{2,}|final[:\s]*|terminado em\s*)(\d{4})\b/i);
+        if (mf) finalCartao = mf[1];
+        var parcelas = forma === 'credito' ? 1 : 1;
+        var mp = junto.match(/(?:parcelado em|em|parcelas?[:\s]*)\s*(\d{1,2})\s*(?:x|parcelas?)/) || junto.match(/(\d{1,2})\s*x\s*(?:de|sem juros|rs)/);
+        if (mp && +mp[1] >= 1 && +mp[1] <= 24) { parcelas = +mp[1]; if (parcelas > 1) forma = 'credito'; }
+        return { valor: valor, data: data, lugar: lugar, descricao: lugar, categoria: categoriaDoLugar(lugar + ' ' + texto), forma: forma, bandeira: bandeira, finalCartao: finalCartao, parcelas: parcelas };
+    }
+    function casarCartao(lista, bandeira, finalCartao) {
+        var achados = (lista || []).filter(function (c) {
+            var nome = semAcento(c && c.nome);
+            return (bandeira && nome.indexOf(semAcento(bandeira)) >= 0) || (finalCartao && nome.indexOf(finalCartao) >= 0);
+        });
+        return achados.length === 1 ? achados[0].nome : '';
+    }
+    function cartoesCadastrados() { return (typeof cartoes !== 'undefined' && Array.isArray(cartoes)) ? cartoes : []; }
 
     // ---------- favoritos: derivados dos lançamentos reais ----------
     function favoritos(lista, limite) {
@@ -97,6 +163,8 @@
             '#lote1-descricao,#lote1-data{font-size:16px;min-height:52px}' +
             '#lote1-salvar{position:sticky;bottom:0;min-height:62px;font-size:19px;box-shadow:0 -8px 20px rgba(255,255,255,.9)}' +
             '#lote1-fechar{min-width:48px;min-height:48px;font-size:20px}' +
+            '#lote1-foto-btn{min-height:60px;font-size:18px}.lote1-forma{min-height:56px;font-size:16px}' +
+            '#lote1-cartao,#lote1-parcelas{font-size:16px;min-height:56px}' +
             '}';
         document.head.appendChild(estilo);
         if (!el('lote1-fixo')) {
@@ -213,6 +281,11 @@
             '<div class="grid grid-cols-2 gap-2">' +
             '<button type="button" data-lote1-tipo="despesa" class="lote1-tipo py-3.5 rounded-xl font-bold text-lg min-h-[56px]">Saiu</button>' +
             '<button type="button" data-lote1-tipo="receita" class="lote1-tipo py-3.5 rounded-xl font-bold text-lg min-h-[56px]">Entrou</button></div>' +
+            '<button type="button" id="lote1-foto-btn" class="w-full bg-slate-800 text-white font-bold text-lg py-4 rounded-2xl min-h-[60px]">📷 Foto da nota</button>' +
+            '<input id="lote1-foto" type="file" accept="image/*" capture="environment" class="hidden">' +
+            '<p id="lote1-foto-status" class="text-sm text-slate-500 hidden"></p>' +
+            '<img id="lote1-foto-previa" alt="Foto da nota" class="hidden w-full max-h-40 object-contain rounded-2xl border border-slate-200">' +
+            '<p class="text-xs text-slate-400">A foto é lida no seu aparelho e pode conter CPF/dados: confira antes de salvar e não compartilhe fora do app. Por enquanto a foto não é anexada ao lançamento (sem cofre seguro ainda) — fica só nesta tela.</p>' +
             '<label class="block"><span class="text-sm font-semibold text-slate-500">Valor (R$)</span>' +
             '<input id="lote1-valor" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0,00" class="mt-1 w-full text-2xl font-extrabold border border-slate-200 rounded-2xl px-4 py-3"></label>' +
             '<div><p class="text-sm font-semibold text-slate-500 mb-2">Categoria</p>' +
@@ -224,6 +297,15 @@
             }).join('') + '</div>' +
             '<label class="block text-sm font-semibold text-slate-500">Data' +
             '<input id="lote1-data" type="date" class="mt-1 w-full border border-slate-200 rounded-2xl px-4 py-2.5 text-sm"></label>' +
+            '<div><p class="text-sm font-semibold text-slate-500 mb-2">Como pagou?</p><div class="grid grid-cols-4 gap-2">' +
+            [['pix','Pix'],['credito','Crédito'],['debito','Débito'],['dinheiro','Dinheiro']].map(function (par) {
+                return '<button type="button" data-lote1-forma="' + par[0] + '" class="lote1-forma py-3 rounded-xl font-semibold min-h-[56px]">' + par[1] + '</button>';
+            }).join('') + '</div></div>' +
+            '<div id="lote1-bloco-cartao" class="hidden space-y-2">' +
+            '<p id="lote1-cartao-detectado" class="text-sm text-slate-600"></p>' +
+            '<label class="block text-sm font-semibold text-slate-500">Qual cartão?<select id="lote1-cartao" class="mt-1 w-full border border-slate-200 rounded-2xl px-4 py-3"></select></label>' +
+            '<label class="block text-sm font-semibold text-slate-500">Parcelas<input id="lote1-parcelas" type="number" inputmode="numeric" min="1" max="24" value="1" class="mt-1 w-full border border-slate-200 rounded-2xl px-4 py-3"></label>' +
+            '<p id="lote1-credito-aviso" class="text-xs text-amber-600 hidden">Crédito em 1x: o app salva como à vista, sem entrar na fatura. Para entrar na fatura, use 2x ou mais.</p></div>' +
             '<button type="button" id="lote1-salvar" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-base py-3.5 rounded-2xl">Salvar</button>' +
             '<p class="text-center text-xs text-slate-400">Precisa de parcelas, cartão ou outra operação? Use “+ Nova operação”.</p>' +
             '</div>';
@@ -248,6 +330,13 @@
         el('lote1-fechar').addEventListener('click', fecharRapido);
         fundo.addEventListener('click', function (e) { if (e.target === fundo) fecharRapido(); });
         el('lote1-salvar').addEventListener('click', salvarRapido);
+        fundo.querySelectorAll('[data-lote1-forma]').forEach(function (botao) {
+            botao.addEventListener('click', function () { estado.forma = botao.dataset.lote1Forma; pintarSelecoes(); });
+        });
+        el('lote1-foto-btn').addEventListener('click', function () { el('lote1-foto').click(); });
+        el('lote1-foto').addEventListener('change', function (e) { lerFotoNota(e.target.files && e.target.files[0]); });
+        el('lote1-cartao').addEventListener('change', function (e) { estado.cartao = e.target.value; });
+        el('lote1-parcelas').addEventListener('input', function (e) { estado.parcelas = Math.max(1, numero(e.target.value) || 1); pintarSelecoes(); });
     }
 
     function pintarSelecoes() {
@@ -263,6 +352,70 @@
             var ativo = b.dataset.lote1Responsavel === estado.responsavel;
             b.className = 'lote1-responsavel py-3 rounded-xl font-semibold text-base min-h-[52px] ' + (ativo ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600');
         });
+        document.querySelectorAll('.lote1-forma').forEach(function (b) {
+            var ativo = b.dataset.lote1Forma === estado.forma;
+            b.className = 'lote1-forma py-3 rounded-xl font-semibold min-h-[56px] ' + (ativo ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600');
+        });
+        var bloco = el('lote1-bloco-cartao');
+        if (bloco) {
+            bloco.classList.toggle('hidden', estado.forma !== 'credito');
+            var sel = el('lote1-cartao');
+            if (sel && !sel.options.length) {
+                sel.innerHTML = '<option value="">Escolher cartão…</option>' + cartoesCadastrados().map(function (c) {
+                    return '<option value="' + escapar(c.nome) + '">' + escapar(c.nome) + '</option>';
+                }).join('') + '<option value="Outro cartão">Outro cartão</option>';
+            }
+            if (sel && estado.cartao) sel.value = estado.cartao;
+            var parc = el('lote1-parcelas');
+            if (parc && document.activeElement !== parc) parc.value = estado.parcelas || 1;
+            var aviso = el('lote1-credito-aviso');
+            if (aviso) aviso.classList.toggle('hidden', !(estado.forma === 'credito' && (estado.parcelas || 1) < 2));
+        }
+    }
+
+    function statusFoto(texto) {
+        var st = el('lote1-foto-status');
+        if (!st) return;
+        st.textContent = texto || '';
+        st.classList.toggle('hidden', !texto);
+    }
+    function carregarOCR() {
+        if (window.Tesseract) return Promise.resolve(window.Tesseract);
+        return new Promise(function (resolve, reject) {
+            var sc = document.createElement('script');
+            sc.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+            sc.onload = function () { window.Tesseract ? resolve(window.Tesseract) : reject(new Error('OCR indisponível')); };
+            sc.onerror = function () { reject(new Error('sem internet para baixar o leitor')); };
+            document.head.appendChild(sc);
+        });
+    }
+    async function lerFotoNota(arquivo) {
+        if (!arquivo) return;
+        try {
+            var previa = el('lote1-foto-previa');
+            if (previa) { previa.src = URL.createObjectURL(arquivo); previa.classList.remove('hidden'); }
+            statusFoto('Lendo a nota no seu aparelho… pode levar alguns segundos.');
+            var Tesseract = await carregarOCR();
+            var resultado = await Tesseract.recognize(arquivo, 'por');
+            var dados = extrairCupom(resultado && resultado.data ? resultado.data.text : '');
+            estado.tipo = 'despesa';
+            if (dados.valor > 0) el('lote1-valor').value = dados.valor.toFixed(2);
+            if (dados.descricao) el('lote1-descricao').value = dados.descricao;
+            if (dados.data) el('lote1-data').value = dados.data;
+            if (dados.categoria) estado.categoria = dados.categoria;
+            if (dados.forma) estado.forma = dados.forma;
+            estado.parcelas = dados.parcelas || 1;
+            estado.cartao = casarCartao(cartoesCadastrados(), dados.bandeira, dados.finalCartao);
+            var det = el('lote1-cartao-detectado');
+            if (det) det.textContent = (dados.bandeira || dados.finalCartao)
+                ? 'No cupom: ' + [dados.bandeira, dados.finalCartao ? 'final ' + dados.finalCartao : ''].filter(Boolean).join(' · ') + '. Confirme qual cartão é:'
+                : 'Não li bandeira/final no cupom. Escolha o cartão:';
+            pintarSelecoes();
+            statusFoto('Confira valor, data, lugar, categoria e como pagou antes de salvar. Nada foi salvo ainda.');
+        } catch (erro) {
+            console.error('Erro ao ler foto da nota:', erro);
+            statusFoto('Não consegui ler a foto. Sem problema: preencha valor e categoria manualmente aqui mesmo.');
+        }
     }
 
     function abrirRapido(fav) {
@@ -273,6 +426,7 @@
         el('lote1-valor').value = fav ? numero(fav.valor).toFixed(2) : '';
         el('lote1-descricao').value = fav ? fav.descricao : '';
         el('lote1-data').value = hojeISO();
+        estado.forma = 'pix'; estado.cartao = ''; estado.parcelas = 1; statusFoto(''); var _pv = el('lote1-foto-previa'); if (_pv) _pv.classList.add('hidden');
         pintarSelecoes();
         var modal = el('lote1-modal');
         modal.classList.remove('hidden');
@@ -300,8 +454,12 @@
         definir('data-lancamento', el('lote1-data').value || hojeISO());
         definir('categoria', estado.categoria);
         definir('responsavel', estado.responsavel);
-        definir('forma-pagamento', 'a_vista');
-        definir('parcelas', '1');
+        var creditoParcelado = estado.tipo === 'despesa' && estado.forma === 'credito' && (estado.parcelas || 1) >= 2;
+        definir('forma-pagamento', creditoParcelado ? 'parcelado' : 'a_vista');
+        definir('parcelas', creditoParcelado ? String(estado.parcelas) : '1');
+        if (creditoParcelado) definir('cartao', estado.cartao || 'Outro cartão');
+        if (estado.forma === 'dinheiro') definir('conta-origem', 'Carteira');
+        if (typeof alternarFormaPagamento === 'function') alternarFormaPagamento();
         localStorage.setItem('lote1-categoria', estado.categoria);
         localStorage.setItem('lote1-responsavel', estado.responsavel);
         fecharRapido();
@@ -322,5 +480,5 @@
     document.addEventListener('DOMContentLoaded', renderizar);
     setTimeout(renderizar, 800);
 
-    window.CasalFinancasLote1 = { favoritos: favoritos, contasVencendo: contasVencendo, renderizar: renderizar, abrirRapido: abrirRapido };
+    window.CasalFinancasLote1 = { favoritos: favoritos, contasVencendo: contasVencendo, extrairCupom: extrairCupom, casarCartao: casarCartao, renderizar: renderizar, abrirRapido: abrirRapido };
 })();
