@@ -6,6 +6,7 @@ const APP_SHELL = [
     './kpis.js',
     './offline-queue.js',
     './melhorias.js',
+    './lote1.js',
     './app-motion.js',
     './manifest.webmanifest',
     './icons/icon.svg',
