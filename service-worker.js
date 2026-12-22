@@ -1,4 +1,4 @@
-const CACHE_NAME = 'financas-casal-v11';
+const CACHE_NAME = 'financas-casal-v12';
 const APP_SHELL = [
     './',
     './index.html',
@@ -8,6 +8,7 @@ const APP_SHELL = [
     './melhorias.js',
     './lote1.js',
     './lote2.js',
+    './lote3.js',
     './app-motion.js',
     './manifest.webmanifest',
     './icons/icon.svg',
