@@ -33,6 +33,7 @@ Aplicação web responsiva para acompanhar receitas e despesas compartilhadas. A
    - `migrations/20261112_planejamento_financeiro.sql`
    - `migrations/20261113_recorrencias_orcamentos.sql`
    - `migrations/20261114_inteligencia_financeira.sql`
+   - `migrations/20261221_keepalive.sql`
 3. Sirva a pasta por HTTP, por exemplo:
 
    ```sh
@@ -75,6 +76,11 @@ node --check app.js
 node --check kpis.js
 node --check offline-queue.js
 node --check melhorias.js
+node --check lote1.js
+node --check lote2.js
+node --check lote3.js
+node --check app-motion.js
+node --check service-worker.js
 ```
 
 ## Melhorias (KPIs, acerto, faturas, fechamento e offline)
@@ -96,4 +102,4 @@ Arquivos novos, carregados em `index.html` depois de `app.js`:
 Ao fechar o mês, o app mostra as 3 categorias que mais pesaram e 1 decisão para o mês seguinte. O pipeline `analise_financeira.py` gera o mesmo resumo e salva `exports/resumo_fechamento_<mes>.md`. O pipeline aceita a coluna de data como `data_lancamento` (a que o app grava) ou `data`.
 
 ### Offline
-Sem internet, um lançamento novo é guardado na fila offline (só o lançamento, sem senha, token ou chave do Supabase) e enviado quando a conexão volta, via Background Sync do service worker (tag `financas-casal-sync`) ou pelo evento `online`. Meses fechados continuam bloqueados. O service worker está na versão `financas-casal-v10` e inclui os novos arquivos no cache.
+Sem internet, um lançamento novo é guardado na fila offline (só o lançamento, sem senha, token ou chave do Supabase) e enviado quando a conexão volta, via Background Sync do service worker (tag `financas-casal-sync`) ou pelo evento `online`. Meses fechados continuam bloqueados. O service worker está na versão `financas-casal-v12` e inclui os novos arquivos no cache.
